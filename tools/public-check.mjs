@@ -5,8 +5,9 @@
 // with real mouse clicks: loads the example household on Steward, opens the café from the
 // Steward page, asks with "Ask my Steward" and expects the answer inline with no new window
 // and a line in Steward's ledger, then visits the café directly and expects the
-// "isn't with you" message. The live recall check (A3) runs only against the public sites,
-// or when RECALL_CHECK=1.
+// "isn't with you" message, then runs the chat's menu filter from the café's own code and
+// expects five dishes cleared and within budget. The live recall check (A3) runs only
+// against the public sites, or when RECALL_CHECK=1.
 // Run from the repository root:  node tools/public-check.mjs [screenshot-folder]
 // Uses a fresh, empty browser profile in the system temp folder (or E2E_TMP), stops only
 // the Edge process tree it started, and deletes that profile at the end. Set EDGE_PATH if
@@ -487,6 +488,31 @@ async function main() {
     await scrollTop(direct, "#try-steward", 16);
     await shot(direct, "11-cafe-direct-not-with-you.png");
     report(/^Your Steward isn't with you on this visit/.test(status) && link === STEWARD && newPages.length === 0, "B5", `not-with-you message=${/isn't with you/.test(status)}, link to the Steward page=${link}, new windows=${newPages.length}`);
+  });
+
+  await step("B6", async () => {
+    // The chat's menu filter, run from the café's own code with no model: it asks the
+    // Steward about every dish for allergies, diet and budget, as the assistant's tool does.
+    const before = new Set([...targets.keys()].filter(id => !targets.get(id).destroyed));
+    const result = await evaluate(cafe, `(async () => {
+      const { App } = await import("/script.js");
+      const { StewardLink } = await import("/steward-link.js");
+      const args = { concerns: ["allergens", "diet", "budget"] };
+      const ask = (questions, purpose) => StewardLink.ask(questions, purpose);
+      let r = await App.page.filterWithSteward(args, ask);
+      if (/left: call website_filter_dishes again/.test(r.steward_note)) r = await App.page.filterWithSteward(args, ask);
+      return { note: r.steward_note, dishes: r.dishes.map(d => ({ name: d.name, steward: d.steward, budget: d.budget })), leftOut: r.left_out.map(d => d.name + ": " + d.reason) };
+    })()`, 120000);
+    const newPages = [...targets.values()].filter(t => t.type === "page" && !t.destroyed && !before.has(t.targetId));
+    const cleared = result.dishes.filter(d => d.steward === "cleared");
+    const withinBudget = cleared.filter(d => d.budget === "within budget");
+    notes.push(`B6 cleared: ${cleared.map(d => `${d.name} (budget: ${d.budget})`).join("; ")}`);
+    notes.push(`B6 left out: ${result.leftOut.join("; ")}`);
+    info(`cleared: ${cleared.map(d => `${d.name} (budget: ${d.budget})`).join("; ") || "none"}`);
+    info(`not cleared: ${result.dishes.filter(d => d.steward !== "cleared").map(d => `${d.name} (${d.steward})`).join("; ") || "none"}`);
+    info(`left out: ${result.leftOut.join("; ") || "none"}`);
+    report(cleared.length === 5 && withinBudget.length === 5 && result.dishes.length === 5 && result.leftOut.some(t => t.startsWith("Peanut noodle salad:")) && newPages.length === 0,
+      "B6", `menu filter: cleared=${cleared.length}, of those within budget=${withinBudget.length}, left out=${result.leftOut.length}, new windows=${newPages.length}`);
   });
 
   console.log("Console errors and exceptions (model-provider probes ignored):");

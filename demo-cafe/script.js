@@ -608,7 +608,26 @@ export class App {
   }
 
   /**
-   * Say what the Steward's answers mean for one dish over every concern.
+   * Say why one question kind is still open for one dish: the recorded answer to that
+   * dish's own question, or "not checked" when there is none.
+   *
+   * :param item: The menu item.
+   * :param kind: The question kind.
+   * :param answers: The Steward's recorded answers.
+   * :return: "unknown", "withheld" or "not checked".
+   */
+  static openReason(item, kind, answers) {
+    const question = App.question(kind, item);
+    const answer = question === null ? null : App.answerTo(question, answers);
+    return answer === null ? "not checked" : answer.answer;
+  }
+
+  /**
+   * Say what the Steward's answers mean for one dish over every concern. Any kind can
+   * rule the dish out. Otherwise, when allergens or diet are asked about, only those
+   * decide the status: an open budget answer does not hold a dish back, as budget is
+   * not about whether the dish suits the household. Budget alone decides it only when
+   * it is the only kind.
    *
    * :param item: The menu item.
    * :param kinds: The question kinds.
@@ -616,16 +635,16 @@ export class App {
    * :return: "cleared", "ruled_out", "withheld", "unknown" or "not checked".
    */
   static stewardStatus(item, kinds, answers) {
+    const suitability = kinds.filter((kind) => kind !== "within_budget");
+    const counted = suitability.length ? suitability : kinds;
     const open = [];
     for (const kind of kinds) {
       const status = App.statusFor(item, kind, answers);
       if (status === "ruled_out") {
         return "ruled_out";
       }
-      if (status === "open") {
-        const question = App.question(kind, item);
-        const answer = question === null ? null : App.answerTo(question, answers);
-        open.push(answer === null ? "not checked" : answer.answer);
+      if (status === "open" && counted.includes(kind)) {
+        open.push(App.openReason(item, kind, answers));
       }
     }
     for (const status of ["withheld", "unknown", "not checked"]) {
@@ -646,7 +665,10 @@ export class App {
    * :param answers: The Steward's recorded answers, or null where the Steward cannot be
    *   asked, as in the action bridge.
    * :return: {dishes, left_out}. With concerns, each dish has steward: "cleared",
-   *   "unknown", "withheld" or "not checked"; without the Steward, a steward_note.
+   *   "unknown", "withheld" or "not checked" (an open budget answer counts only when
+   *   budget is the only concern); with the budget concern, also budget: "within
+   *   budget", "unknown", "withheld" or "not checked"; without the Steward, a
+   *   steward_note.
    */
   static filterDishes(args, answers) {
     const exclude = args.exclude_allergens || [];
@@ -672,6 +694,10 @@ export class App {
       const dish = App.dishState(item);
       if (steward) {
         dish.steward = status;
+        if (kinds.includes("within_budget")) {
+          dish.budget = App.statusFor(item, "within_budget", known) === "cleared"
+            ? "within budget" : App.openReason(item, "within_budget", known);
+        }
       }
       dishes.push(dish);
     }
@@ -800,6 +826,9 @@ export class App {
       notes.push(`${left} more ${left === 1 ? "question is" : "questions are"} left: call website_filter_dishes again with the same arguments to check the rest.`);
     }
     notes.push("Recommend only dishes marked cleared. unknown: the Steward didn't know. withheld: the Steward chose not to answer. not checked: not asked. Tell the visitor about those and let them decide.");
+    if (kinds.includes("within_budget")) {
+      notes.push("budget: what the Steward said about the dish's price. If it is unknown, withheld or not checked, you can still recommend a dish marked cleared: say the Steward gave no budget answer and give the price. Never say it is within budget.");
+    }
     result.steward_note = notes.filter(Boolean).join(" ");
     return result;
   }

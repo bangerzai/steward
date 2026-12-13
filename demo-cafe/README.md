@@ -104,8 +104,10 @@ Nothing about the visitor, their cart or their order is sent.
 concern, that the Steward has not answered yet, dish by dish in menu order, at most 20. It
 keeps the answers on the page under "What your Steward shared with us" (the visitor can
 forget them) and returns each dish as `cleared`, `unknown`, `withheld` or `not checked`;
-dishes the answers rule out go to `left_out` with a reason. A short `steward_note` tells the
-model what happened, including "isn't with them on this visit" and how many questions are
+dishes the answers rule out go to `left_out` with a reason. With the budget concern each dish
+also has `budget` (`within budget`, `unknown`, `withheld` or `not checked`), and an open
+budget answer does not stop a dish being `cleared` when allergens or diet are asked too. A
+short `steward_note` tells the model what happened, including "isn't with them on this visit" and how many questions are
 left for another call. Set logic stays in code: a "no" to an allergen question clears every
 dish whose allergens are all in it, a "yes" to a diet clears dishes with all those labels,
 and a budget "yes" clears every dish at or below that price, so later dishes often need no

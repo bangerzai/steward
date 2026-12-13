@@ -289,6 +289,7 @@ class CafeTest {
       "never ask them to list allergies, diets or a budget",
       "Call website_filter_dishes with concerns; it asks the Steward itself and marks each dish. Recommend only dishes marked cleared",
       "For dishes marked unknown, withheld or not checked, or when steward_note says the Steward isn't with the visitor or couldn't be reached, say so plainly and ask the visitor what they would like to do.",
+      "A dish's budget of unknown, withheld or not checked does not stop you recommending it if it is marked cleared: say the Steward gave no budget answer and give the price.",
     ]) {
       assert.ok(instructions.includes(rule), `The instructions lack: ${rule}`);
     }
@@ -592,6 +593,67 @@ class CafeTest {
     assert.match(document.getElementById("steward-answers").children[3].textContent, /Your Steward chose not to answer \(reference STW-T1\)\.$/);
     await CafeTest.filterWith(registry, {concerns: ["allergens"]}, page);
     assert.equal(page.asks.length, 1, "An answered question is not asked again.");
+    App.page.forgetAnswers();
+  }
+
+  /**
+   * Run the filter with a stand-in Steward that answers by question kind, twice, so every
+   * question is asked (one ask holds at most 20).
+   *
+   * :param registry: The action registry.
+   * :param concerns: The concerns to pass.
+   * :param byKind: {kind: answer} for the stand-in Steward.
+   * :return: The last filter result.
+   */
+  static async filterAnswering(registry, concerns, byKind) {
+    App.page.forgetAnswers();
+    const page = CafeTest.fakeSteward((q) => byKind[q.kind]);
+    await CafeTest.filterWith(registry, {concerns: concerns}, page);
+    return CafeTest.filterWith(registry, {concerns: concerns}, page);
+  }
+
+  /**
+   * A budget answer that settles nothing does not hold back a dish that suits the
+   * household; budget says what the Steward said about the price.
+   */
+  static async testOpenBudgetDoesNotBlock() {
+    const registry = await CafeTest.registry();
+    const all = ["allergens", "diet", "budget"];
+    const shakshuka = (result) => result.dishes.find((d) => d.id === "shakshuka");
+    const unknown = await CafeTest.filterAnswering(registry, all, {allergen_conflict: "no", diet_fit: "yes", within_budget: "unknown"});
+    assert.equal(shakshuka(unknown).steward, "cleared");
+    assert.equal(shakshuka(unknown).budget, "unknown");
+    assert.match(unknown.steward_note, /Recommend only dishes marked cleared\./);
+    assert.ok(unknown.steward_note.endsWith("budget: what the Steward said about the dish's price. If it is unknown, withheld or not checked, you can still recommend a dish marked cleared: say the Steward gave no budget answer and give the price. Never say it is within budget."));
+    const yes = await CafeTest.filterAnswering(registry, all, {allergen_conflict: "no", diet_fit: "yes", within_budget: "yes"});
+    assert.equal(shakshuka(yes).steward, "cleared");
+    assert.equal(shakshuka(yes).budget, "within budget");
+    const withheld = await CafeTest.filterAnswering(registry, all, {allergen_conflict: "no", diet_fit: "yes", within_budget: "withheld"});
+    assert.equal(shakshuka(withheld).steward, "cleared");
+    assert.equal(shakshuka(withheld).budget, "withheld");
+    const over = await CafeTest.filterAnswering(registry, all, {allergen_conflict: "no", diet_fit: "yes", within_budget: "no"});
+    assert.deepEqual(over.dishes, []);
+    assert.deepEqual(over.left_out.find((d) => d.id === "shakshuka"),
+      {id: "shakshuka", name: "Shakshuka with sourdough", reason: "Your Steward said it is over your eating-out budget."});
+    App.page.forgetAnswers();
+  }
+
+  /**
+   * Budget alone still decides the status; without the budget concern there is no budget
+   * field; and an open allergen answer still holds a dish back.
+   */
+  static async testBudgetAloneAndSuitability() {
+    const registry = await CafeTest.registry();
+    const alone = await CafeTest.filterAnswering(registry, ["budget"], {within_budget: "unknown"});
+    assert.equal(alone.dishes.length, 11);
+    assert.ok(alone.dishes.every((d) => d.steward === "unknown" && d.budget === "unknown"));
+    const noBudget = await CafeTest.filterAnswering(registry, ["allergens", "diet"], {allergen_conflict: "no", diet_fit: "yes"});
+    assert.ok(noBudget.dishes.every((d) => !("budget" in d)));
+    assert.ok(!noBudget.steward_note.includes("budget:"));
+    const suitability = await CafeTest.filterAnswering(registry, ["allergens", "diet", "budget"], {allergen_conflict: "unknown", diet_fit: "yes", within_budget: "yes"});
+    const shakshuka = suitability.dishes.find((d) => d.id === "shakshuka");
+    assert.equal(shakshuka.steward, "unknown");
+    assert.equal(shakshuka.budget, "within budget");
     App.page.forgetAnswers();
   }
 
@@ -1004,6 +1066,8 @@ test("filter_dishes asks the Steward once, one question per dish, and keeps the 
 test("filter_dishes sends at most 20 questions, dish by dish, and says how many are left", CafeTest.testFilterCapsOneAsk);
 test("diet and budget questions come from each dish's own labels and price", CafeTest.testDietAndBudgetQuestions);
 test("unknown and withheld answers settle nothing and are not asked again", CafeTest.testUnknownAndWithheld);
+test("an open budget answer does not hold back a dish cleared for allergens and diet", CafeTest.testOpenBudgetDoesNotBlock);
+test("budget alone still decides, no budget field without it, and allergens still block", CafeTest.testBudgetAloneAndSuitability);
 test("without the Steward along, nothing is kept and the note says what to tell the visitor", CafeTest.testStewardNotWithYou);
 test("only the page's code keeps answers, and it refuses questions it did not ask", CafeTest.testNoteAnswerRefuses);
 test("in the chat, the page asks the Steward and no model retypes an answer", CafeTest.testChatChecksWithTheSteward);

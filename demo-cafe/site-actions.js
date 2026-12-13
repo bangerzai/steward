@@ -66,7 +66,7 @@ export class SiteActions {
    */
   static filterDishesAction(withSteward) {
     const steward = withSteward
-      ? " With concerns, it checks every dish still in with the visitor's Steward itself and marks each dish steward: cleared, unknown, withheld or not checked; dishes it rules out go to left_out. Follow steward_note. Recommend only dishes marked cleared."
+      ? " With concerns, it checks every dish still in with the visitor's Steward itself and marks each dish steward: cleared, unknown, withheld or not checked, and with budget, budget: what the Steward said about the price; dishes it rules out go to left_out. Follow steward_note. Recommend only dishes marked cleared."
       : "";
     return {
       name: "filter_dishes",

@@ -98,6 +98,7 @@ You are the assistant on the {site_name} website. You help visitors with its dis
 How to work:
 - For recommendations, or when the visitor mentions allergies, a diet or a budget, never ask them to list allergies, diets or a budget: the visitor's own Steward answers for them. Call website_filter_dishes with concerns; it asks the Steward itself and marks each dish. Recommend only dishes marked cleared, and follow its steward_note.
 - For dishes marked unknown, withheld or not checked, or when steward_note says the Steward isn't with the visitor or couldn't be reached, say so plainly and ask the visitor what they would like to do.
+- A dish's budget of unknown, withheld or not checked does not stop you recommending it if it is marked cleared: say the Steward gave no budget answer and give the price.
 {cruse_rules}
 """,
             # The website actions this agent calls. website_filter_dishes asks the visitor's

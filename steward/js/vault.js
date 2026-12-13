@@ -539,7 +539,7 @@ export const EXAMPLE_HOUSEHOLD = [
   { kind: "pantry", share: "steward", name: "Cheerios", brand: "General Mills", barcode: "0016000275287" },
   { kind: "trip", share: "steward", flight: "BA117", date: "2026-11-02", from: "LHR", to: "JFK", disruption: "delayed", delayHours: 5 },
   { kind: "area", share: "steward", place: "Seattle, WA" },
-  { kind: "cap", share: "steward", category: "eating out", amount: 30, currency: "USD" },
+  { kind: "cap", share: "steward", category: "eating out", amount: 30, currency: "GBP" },
   { kind: "language", share: "steward", name: "English" },
   { kind: "language", share: "steward", name: "Spanish" },
   { kind: "word", share: "keep", text: "Okafor" },
