@@ -5,7 +5,7 @@
       "name": "steward",
       "front_man": "steward",
       "hocon": "./steward.network.json",
-      "description": "Your steward keeps your household facts on this page, asks other sites for you after you agree, and shows every word it sends.",
+      "description": "Your steward keeps your household facts on this page, asks other sites for you after you agree, shows every word it sends, and answers yes/no questions from the places you open from it, within what you allow.",
       "tags": [
         "agentified-website",
         "personal-steward",

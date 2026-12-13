@@ -1,9 +1,13 @@
-// The page itself: household cards, the keyless recall check, the sites list, the
-// ledger and the asks. It works without the assistant: site.js boots the chat apart.
+// The page itself: household cards, what the steward may tell other sites, the keyless
+// recall check, the sites list, the places the steward goes with the visitor, the ledger
+// and the asks. It works without the assistant: site.js boots the chat apart.
 import { Steward } from "./app.js";
 import { KINDS, SHARE } from "./vault.js";
+import { TOPICS } from "./sharing.js";
+import { Release } from "./release.js";
+import { Companion } from "./companion.js";
 import { planSweep, describeArgs, readAnswer, runSite, LOOKUPS } from "./sweep.js";
-import { PEERS, allowedCallers, SOURCE_REPO_URL, DELETE_WORDS, peerById } from "../steward.config.js";
+import { PEERS, PLACES, SOURCE_REPO_URL, DELETE_WORDS, peerById, placeByOrigin } from "../steward.config.js";
 import { SiteActions } from "../site-actions.js";
 
 const $ = selector => document.querySelector(selector);
@@ -48,6 +52,9 @@ const DECISION_WORDS = {
   "shared": "Shared",
   "not shared": "Not shared",
   "refused": "Not answered",
+  "answered": "Answered",
+  "partly answered": "Partly answered",
+  "held back": "Held back",
 };
 
 /**
@@ -452,7 +459,7 @@ async function deleteEverything() {
   if (!yes) return;
   own(() => SiteActions.deleteEverything());
   resetForm();
-  toast("Deleted everything. Your household and ledger are now empty.");
+  toast("Deleted everything. Your household and ledger are now empty, and your steward answers no questions until you allow it again.");
 }
 
 /* ---------- keyless check ---------- */
@@ -683,28 +690,89 @@ function renderLedger() {
   }
 }
 
-function renderCallers() {
-  const list = $("#caller-list");
-  list.replaceChildren();
+/* ---------- what the steward may tell other sites ---------- */
+
+function renderSharing() {
+  const sharing = Steward.sharing.read();
+  for (const topic of Object.keys(TOPICS)) {
+    $(`#share-${topic}`).checked = sharing.topics[topic];
+  }
+  const note = $("#share-note");
+  if (document.activeElement !== note) note.value = sharing.note;
+}
+
+/**
+ * Save one switch as soon as the visitor flips it.
+ *
+ * :param event: The change event of a topic's checkbox.
+ */
+function onTopicChange(event) {
+  const box = event.currentTarget;
+  Steward.sharing.setTopic(box.name, box.checked);
+  const words = box.parentElement.querySelector("span").textContent.split(",")[0];
+  $("#sharing-status").textContent = box.checked
+    ? `Saved. Your steward may now answer questions about ${words.toLowerCase()}.`
+    : `Saved. Your steward no longer answers questions about ${words.toLowerCase()}.`;
+}
+
+function onNoteSubmit(event) {
+  event.preventDefault();
+  Steward.sharing.setNote($("#share-note").value);
+  const note = Steward.sharing.read().note;
+  $("#share-note").value = note;
+  $("#sharing-status").textContent = note ? "Saved your note." : "Saved. There is no note.";
+}
+
+/* ---------- places the steward goes with you ---------- */
+
+/** The companion that answers the places opened from this page. Set in start(). */
+let companion = null;
+
+/**
+ * :param place: A place from steward.config.js.
+ * :return: True when the place only works on this computer and this page is not.
+ */
+function hiddenHere(place) {
   const isLocal = name => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(name);
-  const pageIsLocal = isLocal(globalThis.location?.hostname ?? "");
-  for (const origin of allowedCallers) {
-    const placeholder = origin.endsWith(".invalid");
-    let host = origin;
-    let local = false;
-    try {
-      const url = new URL(origin);
-      host = url.host;
-      local = isLocal(url.hostname);
-    } catch {
-      host = origin;
-    }
-    // An address on the visitor's own computer is only for trying the site at home.
-    if (local && !pageIsLocal) continue;
-    const li = el("li", placeholder ? "A site whose address isn't set yet" : host);
-    if (!placeholder) li.className = "mono";
+  try {
+    return isLocal(new URL(place.origin).hostname) && !isLocal(globalThis.location?.hostname ?? "");
+  } catch {
+    return true;
+  }
+}
+
+function renderPlaces() {
+  const list = $("#place-list");
+  list.replaceChildren();
+  for (const place of PLACES) {
+    if (hiddenHere(place)) continue;
+    const li = el("li", "", "place");
+    li.dataset.origin = place.origin;
+    li.append(el("h4", place.name));
+    li.append(el("p", place.about, "place-about"));
+    li.append(el("p", new URL(place.origin).host, "place-host mono"));
+    li.append(button(`Open ${place.name} with your steward`, "button-primary place-open", () => {
+      const opened = companion.open(place);
+      toast(opened.ok ? `Opened ${place.name}. Your steward is with you there while this page stays open.` : opened.reason);
+    }));
     list.append(li);
   }
+  renderWithYou();
+}
+
+function renderWithYou() {
+  const line = $("#with-you");
+  const open = companion ? companion.withYou() : [];
+  if (open.length) {
+    const names = open.map(entry => `${entry.place.name} (since ${when(entry.since)})`).join(", ");
+    line.textContent = `Your steward is with you on ${names}. Keep this page open while you're there.`;
+    return;
+  }
+  const last = companion?.lastAsk;
+  const place = last ? placeByOrigin(last.origin) : null;
+  line.textContent = place
+    ? `Your steward last answered ${place.name} at ${when(last.time)}. To take it along again, open the place with its button.`
+    : "Your steward isn't with you anywhere right now. Open a place with its button to take it along.";
 }
 
 function renderAsks() {
@@ -715,14 +783,21 @@ function renderAsks() {
   for (const ask of asks) {
     const li = el("li");
     li.append(el("strong", `${ask.site}, ${when(ask.time)}`));
-    li.append(el("span", ask.note.replace(/^Asked: /, "Asked about ")));
-    li.append(el("span", ask.decision === "shared" ? `You shared “${ask.sent}”.` : `${decisionWords(ask.decision)}.`));
+    if (ask.decision === "shared") {
+      li.append(el("span", ask.note.replace(/^Asked: /, "Asked about ")));
+      li.append(el("span", `You shared “${ask.sent}”.`));
+    } else {
+      const questions = ask.sent ? ask.sent.split("\n").length : 0;
+      li.append(el("span", questions ? `${questions === 1 ? "1 question" : `${questions} questions`}. ${decisionWords(ask.decision)}.` : `${decisionWords(ask.decision)}.`));
+      if (ask.result) li.append(el("span", ask.result));
+    }
     list.append(li);
   }
 }
 
 function renderAll() {
   renderHousehold();
+  renderSharing();
   renderPeers();
   renderLedger();
   renderAsks();
@@ -732,7 +807,8 @@ function renderAll() {
 
 function loadExample() {
   const count = own(() => Steward.vault.loadExample());
-  toast(`Loaded the example household (${count} entries). Anything you added yourself is unchanged.`);
+  Steward.sharing.loadExample();
+  toast(`Loaded the example household (${count} entries), and let your steward answer about allergies, diet and spending caps. Anything you added yourself is unchanged.`);
 }
 
 function useChip(event) {
@@ -757,7 +833,9 @@ function start() {
     loadExample();
     $("#household").scrollIntoView({ block: "start" });
   });
-  $("#export-household").addEventListener("click", () => download("steward-household.json", Steward.vault.exportJson()));
+  $("#export-household").addEventListener("click", () => download("steward-household.json", Steward.vault.exportJson({ sharing: Steward.sharing.read() })));
+  for (const topic of Object.keys(TOPICS)) $(`#share-${topic}`).addEventListener("change", onTopicChange);
+  $("#sharing-form").addEventListener("submit", onNoteSubmit);
   $("#delete-everything").addEventListener("click", deleteEverything);
   $("#export-ledger").addEventListener("click", () => download("steward-ledger.json", Steward.ledger.exportJson()));
   $("#clear-ledger").addEventListener("click", async () => {
@@ -778,10 +856,15 @@ function start() {
   $("#source-link").href = SOURCE_REPO_URL;
   Steward.vault.onChange(onVaultChange);
   Steward.ledger.onChange(() => { renderLedger(); renderPeers(); renderAsks(); });
-  // The steward's own ask window writes to the same storage from another window.
+  Steward.sharing.onChange(renderSharing);
+  // Another Steward tab in this browser writes to the same storage.
   addEventListener("storage", renderAll);
   addEventListener("steward:notice", event => toast(event.detail));
-  renderCallers();
+  // This tab answers the places the visitor opens from it.
+  const release = new Release(Steward, { notify: text => dispatchEvent(new CustomEvent("steward:notice", { detail: text })) });
+  companion = new Companion(release, { onChange: renderWithYou });
+  companion.start();
+  renderPlaces();
   renderAll();
 }
 

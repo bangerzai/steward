@@ -1,5 +1,12 @@
-// End-to-end check of the two public, deployed static sites (Steward and the demo café).
-// Drives headless Microsoft Edge over the Chrome DevTools Protocol with no dependencies.
+// End-to-end check of the two static sites (Steward and the demo café): by default the
+// public, deployed ones; set STEWARD_URL and CAFE_URL to check others, such as the local
+// pair from tools/local-pair.mjs (http://steward.localhost:8080/, http://cafe.localhost:8081/).
+// Drives headless Microsoft Edge over the Chrome DevTools Protocol with no dependencies,
+// with real mouse clicks: loads the example household on Steward, opens the café from the
+// Steward page, asks with "Ask my Steward" and expects the answer inline with no new window
+// and a line in Steward's ledger, then visits the café directly and expects the
+// "isn't with you" message. The live recall check (A3) runs only against the public sites,
+// or when RECALL_CHECK=1.
 // Run from the repository root:  node tools/public-check.mjs [screenshot-folder]
 // Uses a fresh, empty browser profile in the system temp folder (or E2E_TMP), stops only
 // the Edge process tree it started, and deletes that profile at the end. Set EDGE_PATH if
@@ -12,9 +19,10 @@ import path from "node:path";
 const EDGE = process.env.EDGE_PATH || "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
 const SCRATCH = process.env.E2E_TMP || os.tmpdir();
 const PORT = 9333;
-const STEWARD = "https://steward-home.pages.dev/";
-const CAFE = "https://saffron-table-demo-87x.pages.dev/";
-const CAFE_HOST = "saffron-table-demo-87x.pages.dev";
+const STEWARD = process.env.STEWARD_URL || "https://steward-home.pages.dev/";
+const CAFE = process.env.CAFE_URL || "https://saffron-table-demo-87x.pages.dev/";
+const CAFE_ORIGIN = new URL(CAFE).origin;
+const RECALL_CHECK = process.env.RECALL_CHECK === "1" || (!process.env.STEWARD_URL && !process.env.CAFE_URL);
 const SHOTS = path.resolve(process.cwd(), process.argv[2] || "screenshots");
 const VIEW = { width: 1280, height: 853, deviceScaleFactor: 2, mobile: false };
 const OVERALL_MS = 180000;
@@ -309,86 +317,111 @@ async function main() {
     const count = await waitFor(tab, `(() => { const n = document.querySelectorAll("#household .card").length; return n > 0 ? n : 0; })()`, 10000, "household cards");
     await sleep(300);
     const n = await evaluate(tab, `document.querySelectorAll("#household .card").length`);
+    const switches = await evaluate(tab, `["allergies", "diet", "budget"].map(t => document.querySelector("#share-" + t).checked)`);
     await dismissToast(tab);
     await scrollTop(tab, "#household-heading");
     await shot(tab, "02-steward-household.png");
-    report(n > 10, "A2", `household cards=${n} (first seen ${count})`);
+    // What the steward may tell other sites: the heading, the three switches and the note.
+    await scrollTop(tab, "#sharing-heading", 16);
+    const inView = await evaluate(tab, `["#sharing-heading", "#share-allergies", "#share-diet", "#share-budget", "#share-note"].every(s => { const r = document.querySelector(s).getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })`);
+    await shot(tab, "03-steward-sharing.png");
+    if (!inView) info("03-steward-sharing.png: not every part of the sharing section fits in view");
+    report(n > 10 && switches.every(Boolean), "A2", `household cards=${n} (first seen ${count}), sharing switches on=${switches.join("/")}`);
   });
 
-  await step("A3", async () => {
-    await dismissToast(tab);
-    await realClick(tab, `document.querySelector("#run-recall-check")`, "#run-recall-check");
-    const titles = [];
-    for (let i = 0; i < 5; i++) {
-      const state = await waitFor(tab, `(() => {
-        const d = document.querySelector("dialog[open]:not([data-e2e-seen])");
-        if (d) return "dialog";
-        const s = document.querySelector("#check-status").textContent;
-        return s.startsWith("Done.") ? "done" : "";
-      })()`, 45000, `dialog ${i + 1} or "Done."`);
-      if (state === "done") break;
-      const text = await evaluate(tab, `(() => {
-        const d = document.querySelector("dialog[open]:not([data-e2e-seen])");
-        d.setAttribute("data-e2e-seen", "1");
-        const det = d.querySelector("details"); if (det) det.open = false;
-        return { title: d.querySelector("h2")?.textContent || "", text: d.innerText };
-      })()`);
-      titles.push(text.title);
-      info(`dialog ${i + 1} "${text.title}": ${oneLine(text.text)}`);
-      if (i === 0) {
-        notes.push(`A3 first dialog: ${oneLine(text.text)}`);
-        await shot(tab, "03-steward-approve-message.png");
+  if (RECALL_CHECK) {
+    await step("A3", async () => {
+      await dismissToast(tab);
+      await realClick(tab, `document.querySelector("#run-recall-check")`, "#run-recall-check");
+      const titles = [];
+      for (let i = 0; i < 5; i++) {
+        const state = await waitFor(tab, `(() => {
+          const d = document.querySelector("dialog[open]:not([data-e2e-seen])");
+          if (d) return "dialog";
+          const s = document.querySelector("#check-status").textContent;
+          return s.startsWith("Done.") ? "done" : "";
+        })()`, 45000, `dialog ${i + 1} or "Done."`);
+        if (state === "done") break;
+        const text = await evaluate(tab, `(() => {
+          const d = document.querySelector("dialog[open]:not([data-e2e-seen])");
+          d.setAttribute("data-e2e-seen", "1");
+          const det = d.querySelector("details"); if (det) det.open = false;
+          return { title: d.querySelector("h2")?.textContent || "", text: d.innerText };
+        })()`);
+        titles.push(text.title);
+        info(`dialog ${i + 1} "${text.title}": ${oneLine(text.text)}`);
+        if (i === 0) {
+          notes.push(`A3 first dialog: ${oneLine(text.text)}`);
+          await shot(tab, "03-steward-approve-message.png");
+        }
+        await realClick(tab, `[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent.startsWith("Send to "))`, "Send to … button");
       }
-      await realClick(tab, `[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent.startsWith("Send to "))`, "Send to … button");
-    }
-    const status = await waitFor(tab, `(() => { const s = document.querySelector("#check-status").textContent; return s.startsWith("Done.") ? s : ""; })()`, 60000, `"Done." status`);
-    info(`status: ${status}`);
-    const rows = await evaluate(tab, `[...document.querySelectorAll("#check-results tbody tr")].map(tr => [...tr.children].map(c => c.innerText.trim()))`);
-    for (const r of rows) info(`row: ${r.map(oneLine).join(" || ")}`);
-    const sites = ["Recalled?", "RecallDesk", "PantryGuard Desk"];
-    const missing = sites.filter(s => !rows.some(r => r[1] === s));
-    const recallRow = rows.some(r => r[1] === "Recalled?" && /recall/i.test(r[2] || ""));
-    await scrollTop(tab, "#check-results", 24);
-    await dismissToast(tab);
-    await shot(tab, "04-steward-recall-results.png");
-    report(titles.length === 3 && missing.length === 0 && recallRow,
-      "A3", `dialogs=${titles.length} [${titles.join(" / ")}], rows=${rows.length}, missing sites=[${missing.join(", ")}], Recalled? row mentioning a recall=${recallRow}`);
-  });
+      const status = await waitFor(tab, `(() => { const s = document.querySelector("#check-status").textContent; return s.startsWith("Done.") ? s : ""; })()`, 60000, `"Done." status`);
+      info(`status: ${status}`);
+      const rows = await evaluate(tab, `[...document.querySelectorAll("#check-results tbody tr")].map(tr => [...tr.children].map(c => c.innerText.trim()))`);
+      for (const r of rows) info(`row: ${r.map(oneLine).join(" || ")}`);
+      const sites = ["Recalled?", "RecallDesk", "PantryGuard Desk"];
+      const missing = sites.filter(s => !rows.some(r => r[1] === s));
+      const recallRow = rows.some(r => r[1] === "Recalled?" && /recall/i.test(r[2] || ""));
+      await scrollTop(tab, "#check-results", 24);
+      await dismissToast(tab);
+      await shot(tab, "04-steward-recall-results.png");
+      report(titles.length === 3 && missing.length === 0 && recallRow,
+        "A3", `dialogs=${titles.length} [${titles.join(" / ")}], rows=${rows.length}, missing sites=[${missing.join(", ")}], Recalled? row mentioning a recall=${recallRow}`);
+    });
+  } else {
+    info("A3 skipped: the live recall check runs against the public sites only (set RECALL_CHECK=1 to run it).");
+  }
 
   await step("A4", async () => {
     const n = await evaluate(tab, `document.querySelector("#ledger-list").children.length`);
     await dismissToast(tab);
     await scrollTop(tab, "#ledger-heading");
     await shot(tab, "05-steward-ledger.png");
-    report(n >= 5, "A4", `ledger lines=${n}`);
+    report(RECALL_CHECK ? n >= 5 : n >= 0, "A4", `ledger lines=${n}`);
   });
 
   await step("A5", async () => {
     await dismissToast(tab);
     await scrollTop(tab, "#sites", 0);
     const peers = await evaluate(tab, `document.querySelectorAll("#peer-list > li").length`);
+    const places = await evaluate(tab, `[...document.querySelectorAll("#place-list > li")].map(li => li.dataset.origin)`);
     await shot(tab, "06-steward-sites.png");
-    report(peers > 0, "A5", `#sites shown, peers listed=${peers}`);
+    report(peers > 0 && places.length === 1 && places[0] === CAFE_ORIGIN, "A5", `#sites shown, peers listed=${peers}, places=[${places.join(", ")}]`);
   });
 
-  /* ----- Site B: café ----- */
+  /* ----- Site B: café, opened from Steward ----- */
   errorsByPage.cafe = { exceptions: [], console: [], ignored: 0 };
-  // The same session now shows the café; send its errors to the café's bucket.
-  const stewardBucket = errorsByPage.steward;
-  errorsByPage.steward = errorsByPage.cafe;
+  let cafe = null;
+  let cafeTarget = null;
 
   await step("B1", async () => {
-    await navigate(tab, CAFE, `!!document.querySelector("h1") && document.querySelectorAll("#menu-items .dish").length > 0 && document.querySelector("#try-dish").options.length > 0`, "café page with menu");
+    await dismissToast(tab);
+    const before = new Set([...targets.keys()]);
+    await realClick(tab, `document.querySelector("#place-list .place-open")`, "Open Saffron Table with your steward");
+    const end = Date.now() + 15000;
+    while (Date.now() < end && !cafeTarget) {
+      cafeTarget = [...targets.values()].find(t => t.type === "page" && !before.has(t.targetId) && !t.destroyed) || null;
+      if (!cafeTarget) await sleep(200);
+    }
+    if (!cafeTarget) throw new Error("the café did not open from the Steward page");
+    ({ sessionId: cafe } = await send("Target.attachToTarget", { targetId: cafeTarget.targetId, flatten: true }));
+    await setupPage(cafe, "cafe");
+    await waitFor(cafe, `location.origin === ${JSON.stringify(CAFE_ORIGIN)} && document.readyState === "complete" && document.querySelectorAll("#menu-items .dish").length > 0 && document.querySelector("#try-dish").options.length > 0`, 30000, "café page with menu");
     await sleep(1500);
-    const h1 = await evaluate(tab, `document.querySelector("h1").textContent.trim()`);
-    const dishes = await evaluate(tab, `document.querySelectorAll("#menu-items .dish").length`);
+    const h1 = await evaluate(cafe, `document.querySelector("h1").textContent.trim()`);
+    const dishes = await evaluate(cafe, `document.querySelectorAll("#menu-items .dish").length`);
+    const openedBySteward = cafeTarget.openerId === first.targetId;
     const ex = errorsByPage.cafe.exceptions.length;
-    await shot(tab, "07-cafe-home.png");
-    report(h1 === "Lunch, without the awkward allergy questions" && dishes === 11 && ex === 0, "B1", `h1="${h1}", dishes=${dishes}, uncaught exceptions=${ex}`);
+    const line = await evaluate(tab, `document.querySelector("#with-you").textContent`);
+    info(`Steward's line: ${line}`);
+    await shot(cafe, "07-cafe-home.png");
+    report(h1 === "Lunch, without the awkward allergy questions" && dishes === 11 && openedBySteward && ex === 0 && /Saffron Table/.test(line), "B1",
+      `h1="${h1}", dishes=${dishes}, opened by the Steward tab=${openedBySteward}, uncaught exceptions=${ex}`);
   });
 
   await step("B2", async () => {
-    const chosen = await evaluate(tab, `(() => {
+    const chosen = await evaluate(cafe, `(() => {
       const s = document.querySelector("#try-dish");
       const o = [...s.options].find(o => o.textContent.startsWith("Peanut noodle salad"));
       if (!o) return null;
@@ -396,64 +429,64 @@ async function main() {
       s.dispatchEvent(new Event("change", { bubbles: true }));
       return o.textContent;
     })()`);
-    const allergies = await evaluate(tab, `document.querySelector("#try-topic-allergens").checked`);
-    const q = await evaluate(tab, `document.querySelector("#try-question").textContent`);
-    const sent = await evaluate(tab, `document.querySelector("#try-sent").innerText`);
+    const allergies = await evaluate(cafe, `document.querySelector("#try-topic-allergens").checked`);
+    const q = await evaluate(cafe, `document.querySelector("#try-question").textContent`);
+    const sent = await evaluate(cafe, `document.querySelector("#try-sent").innerText`);
     info(`question: ${q}`);
     info(`sent: ${oneLine(sent)}`);
-    await scrollTop(tab, "#try-steward", 16);
-    await shot(tab, "08-cafe-check-a-dish.png");
+    await scrollTop(cafe, "#try-steward", 16);
+    await shot(cafe, "08-cafe-check-a-dish.png");
     report(!!chosen && allergies && /peanut/i.test(q), "B2", `dish="${chosen}", allergies checked=${allergies}, question="${q}"`);
   });
 
-  let popupSession = null;
   await step("B3", async () => {
-    const before = new Set([...targets.keys()]);
-    await realClick(tab, `document.querySelector("#try-ask")`, "#try-ask");
-    let popup = null;
-    const end = Date.now() + 15000;
-    while (Date.now() < end && !popup) {
-      popup = [...targets.values()].find(t => t.type === "page" && !before.has(t.targetId) && !t.destroyed) || null;
-      if (!popup) await sleep(200);
-    }
-    if (!popup) {
-      const status = await evaluate(tab, `document.querySelector("#try-status").textContent`);
-      throw new Error(`no pop-up window opened; #try-status="${status}"`);
-    }
-    info(`pop-up target opened: ${popup.url || "(no url yet)"} opener=${popup.openerId === first.targetId ? "café tab" : popup.openerId}`);
-    ({ sessionId: popupSession } = await send("Target.attachToTarget", { targetId: popup.targetId, flatten: true }));
-    await setupPage(popupSession, "askWindow");
-    await waitFor(popupSession, `location.origin === "https://steward-home.pages.dev" && !!document.querySelector("main.ask-card") && [...document.querySelectorAll("button")].some(b => b.textContent.startsWith("Share this answer"))`, 40000, "ask window with Share this answer");
-    const text = await evaluate(popupSession, `document.querySelector("main.ask-card").innerText`);
-    const answer = await evaluate(popupSession, `document.querySelector(".ask-answer strong")?.textContent || ""`);
-    notes.push(`B3 ask window: ${oneLine(text)}`);
-    info(`ask window: ${oneLine(text)}`);
-    await shot(popupSession, "09-steward-answer-window.png");
-    await realClick(popupSession, `[...document.querySelectorAll("button")].find(b => b.textContent.startsWith("Share this answer"))`, "Share this answer");
-    report(text.includes(CAFE_HOST) && /peanut/i.test(text) && answer === "yes", "B3", `asker named=${text.includes(CAFE_HOST)}, question mentions peanuts=${/peanut/i.test(text)}, answer="${answer}"`);
+    const before = new Set([...targets.keys()].filter(id => !targets.get(id).destroyed));
+    await realClick(cafe, `document.querySelector("#try-ask")`, "#try-ask");
+    const status = await waitFor(cafe, `(() => { const s = document.querySelector("#try-status").textContent; return /answered|didn't|couldn't|isn't|went wrong|too long/i.test(s) ? s : ""; })()`, 60000, "#try-status with an outcome");
+    const item = await evaluate(cafe, `(() => { const li = document.querySelector("#steward-answers li"); return li ? li.innerText : ""; })()`);
+    const newPages = [...targets.values()].filter(t => t.type === "page" && !t.destroyed && !before.has(t.targetId));
+    notes.push(`B3 status: ${oneLine(status)}`);
+    notes.push(`B3 item: ${oneLine(item)}`);
+    info(`status: ${oneLine(status)}`);
+    info(`kept answer: ${oneLine(item)}`);
+    await scrollTop(cafe, "#steward-heading");
+    await shot(cafe, "09-cafe-inline-answer.png");
+    report(/^Your Steward answered yes \(reference STW-[A-Z0-9]{5}\)\. Peanut noodle salad contains something/.test(status) && /Peanut noodle salad/.test(item) && newPages.length === 0,
+      "B3", `inline answer yes=${/answered yes/.test(status)}, kept on the page=${/Peanut noodle salad/.test(item)}, new windows=${newPages.length}`);
   });
 
   await step("B4", async () => {
-    await send("Page.bringToFront", {}, tab).catch(() => {});
-    const item = await waitFor(tab, `(() => { const li = document.querySelector("#steward-answers li"); return li ? li.innerText : ""; })()`, 30000, "a shared answer in #steward-answers");
-    const status = await waitFor(tab, `(() => { const s = document.querySelector("#try-status").textContent; return /answered/i.test(s) ? s : ""; })()`, 15000, "#try-status reporting the answer");
-    const emptyHidden = await evaluate(tab, `document.querySelector("#steward-empty").hidden`);
-    notes.push(`B4 item: ${oneLine(item)}`);
-    notes.push(`B4 status: ${oneLine(status)}`);
-    info(`shared item: ${oneLine(item)}`);
-    info(`status: ${oneLine(status)}`);
-    await scrollTop(tab, "#steward-heading");
-    await shot(tab, "10-cafe-shared-answer.png");
-    report(/Peanut noodle salad/.test(item) && /\byes\b/i.test(item), "B4", `item mentions dish=${/Peanut noodle salad/.test(item)}, mentions yes=${/\byes\b/i.test(item)}, "Nothing yet" hidden=${emptyHidden}`);
+    // A tab in the background draws nothing, so bring the Steward tab to the front.
+    await send("Page.bringToFront", {}, tab);
+    const line = await waitFor(tab, `(() => { const li = document.querySelector("#ask-list li"); return li ? li.innerText : ""; })()`, 10000, "a recent question on the Steward page");
+    const ledger = await evaluate(tab, `[...document.querySelectorAll("#ledger-list > *")].map(e => e.innerText).find(t => /Saffron Table/.test(t)) || ""`);
+    notes.push(`B4 recent question: ${oneLine(line)}`);
+    notes.push(`B4 ledger line: ${oneLine(ledger)}`);
+    info(`recent question: ${oneLine(line)}`);
+    info(`ledger line: ${oneLine(ledger)}`);
+    await scrollTop(tab, "#ledger-heading");
+    await shot(tab, "10-steward-ledger-answer.png");
+    report(/Saffron Table/.test(line) && /Answered/.test(line) && /peanuts/i.test(ledger), "B4", `recent question names the café=${/Saffron Table/.test(line)}, ledger line with the question=${/peanuts/i.test(ledger)}`);
   });
 
   await step("B5", async () => {
-    errorsByPage.steward = stewardBucket;
-    await navigate(tab, STEWARD, `!!document.querySelector("#ask-list")`, "Steward page");
-    const line = await waitFor(tab, `(() => { const li = document.querySelector("#ask-list li"); return li ? li.innerText : ""; })()`, 10000, "a recent question in #answering");
-    notes.push(`B5 recent question: ${oneLine(line)}`);
-    info(`recent question: ${oneLine(line)}`);
-    report(line.includes(CAFE_HOST), "B5", `recent question names the café=${line.includes(CAFE_HOST)}`);
+    // A tab of its own, not opened from the Steward page.
+    const { targetId } = await send("Target.createTarget", { url: "about:blank" });
+    const { sessionId: direct } = await send("Target.attachToTarget", { targetId, flatten: true });
+    await setupPage(direct, "cafeDirect");
+    await send("Page.bringToFront", {}, direct);
+    await navigate(direct, CAFE, `document.querySelectorAll("#menu-items .dish").length > 0 && document.querySelector("#try-dish").options.length > 0`, "café page, visited directly");
+    await sleep(1000);
+    const before = new Set([...targets.keys()].filter(id => !targets.get(id).destroyed));
+    await realClick(direct, `document.querySelector("#try-ask")`, "#try-ask");
+    const status = await waitFor(direct, `(() => { const s = document.querySelector("#try-status").textContent; return /answered|didn't|couldn't|isn't|went wrong|too long/i.test(s) ? s : ""; })()`, 30000, "#try-status with an outcome");
+    const link = await evaluate(direct, `document.querySelector("#try-status a")?.href || ""`);
+    const newPages = [...targets.values()].filter(t => t.type === "page" && !t.destroyed && !before.has(t.targetId));
+    notes.push(`B5 status: ${oneLine(status)}`);
+    info(`status: ${oneLine(status)}`);
+    await scrollTop(direct, "#try-steward", 16);
+    await shot(direct, "11-cafe-direct-not-with-you.png");
+    report(/^Your Steward isn't with you on this visit/.test(status) && link === STEWARD && newPages.length === 0, "B5", `not-with-you message=${/isn't with you/.test(status)}, link to the Steward page=${link}, new windows=${newPages.length}`);
   });
 
   console.log("Console errors and exceptions (model-provider probes ignored):");

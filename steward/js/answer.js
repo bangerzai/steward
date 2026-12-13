@@ -1,8 +1,6 @@
-// Answers other sites' yes/no questions from the vault. Code computes the answer; the
-// visitor decides in the steward's own window whether to share it. Only "yes", "no" or
-// "unknown" ever leaves: never the list or the cap behind it.
-import { ASKS_PER_DAY } from "../steward.config.js";
-import { Store, today } from "./store.js";
+// Answers other sites' yes/no questions from the vault. Code computes the answer;
+// release.js decides first whether the question may be answered at all. Only "yes", "no"
+// or "unknown" ever leaves: never the list or the cap behind it.
 
 /** The kinds of question another site may ask. */
 export const ASK_KINDS = ["allergen_conflict", "diet_fit", "within_budget"];
@@ -80,8 +78,8 @@ function moneyWords(amount, currency) {
  *
  * :param ask: {kind, values, amount?, currency?, context}.
  * :param vault: The Vault.
- * :return: {ok: true, answer, question, basis} or {ok: false, reason}. "basis" is for the
- *   visitor's eyes in the steward's window only; it is never returned to the caller.
+ * :return: {ok: true, answer, question, basis} or {ok: false, reason}. "question" and
+ *   "basis" are for the visitor's ledger only; they are never returned to the caller.
  */
 export function computeAnswer(ask, vault) {
   const values = Array.isArray(ask.values) ? ask.values.map(v => String(v).trim()).filter(Boolean) : [];
@@ -150,60 +148,4 @@ export function computeAnswer(ask, vault) {
   return amount <= cap.amount
     ? { ok: true, answer: "yes", question, basis: `Your cap is ${cap.amount} ${cap.currency}.` }
     : { ok: true, answer: "no", question, basis: `Your cap is ${cap.amount} ${cap.currency}.` };
-}
-
-/**
- * Counts answered asks per calling site, per kind, per day, so a site cannot work out a
- * list by asking about one item at a time.
- */
-export class AskLimits {
-  static KEY = "steward.asks.v1";
-
-  /**
-   * :param store: A Store, or null for this browser's localStorage.
-   * :param clock: A function returning the date, for tests.
-   */
-  constructor(store = null, clock = () => today()) {
-    this.store = store || new Store();
-    this.clock = clock;
-  }
-
-  /**
-   * :return: Today's counts, reset when the day changes.
-   */
-  counts() {
-    const saved = this.store.read(AskLimits.KEY, null);
-    const day = this.clock();
-    return saved && saved.date === day ? saved : { date: day, counts: {} };
-  }
-
-  /**
-   * :param origin: The calling site's origin.
-   * :param kind: The kind of question.
-   * :return: How many answers this site may still get today for this kind.
-   */
-  left(origin, kind) {
-    const used = this.counts().counts[`${origin}|${kind}`] || 0;
-    return Math.max(0, ASKS_PER_DAY - used);
-  }
-
-  /**
-   * Count one answered ask.
-   *
-   * :param origin: The calling site's origin.
-   * :param kind: The kind of question.
-   */
-  record(origin, kind) {
-    const saved = this.counts();
-    const key = `${origin}|${kind}`;
-    saved.counts[key] = (saved.counts[key] || 0) + 1;
-    this.store.write(AskLimits.KEY, saved);
-  }
-
-  /**
-   * Forget every count.
-   */
-  clear() {
-    this.store.remove(AskLimits.KEY);
-  }
 }

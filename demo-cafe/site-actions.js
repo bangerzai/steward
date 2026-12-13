@@ -6,6 +6,7 @@
 // the page's own buttons share one set of rules. This module imports script.js by the
 // same URL index.html loads it from, so both use the same page state.
 import { App } from "./script.js";
+import { StewardLink } from "./steward-link.js";
 
 /**
  * Describes the café page's operations as actions the agents can call.
@@ -23,7 +24,6 @@ export class SiteActions {
   static registerActions(actions) {
     actions.register(SiteActions.getMenuAction());
     actions.register(SiteActions.filterDishesAction(true));
-    actions.register(SiteActions.noteStewardAnswerAction());
     actions.register(SiteActions.addToCartAction());
     actions.register(SiteActions.setCartQuantitiesAction());
     actions.register(SiteActions.placeDemoOrderAction());
@@ -66,7 +66,7 @@ export class SiteActions {
    */
   static filterDishesAction(withSteward) {
     const steward = withSteward
-      ? " With concerns, also returns steward_request and steward_note: send steward_request unchanged as the request to steward, then call website_note_steward_answer, then this again. Recommend only dishes marked cleared."
+      ? " With concerns, it checks every dish still in with the visitor's Steward itself and marks each dish steward: cleared, unknown, withheld or not checked; dishes it rules out go to left_out. Follow steward_note. Recommend only dishes marked cleared."
       : "";
     return {
       name: "filter_dishes",
@@ -112,13 +112,25 @@ export class SiteActions {
   }
 
   /**
-   * Filter the menu with the Steward's answers kept on this page.
+   * Filter the menu on the page, asking the visitor's Steward itself for what it has not
+   * answered yet. The answers go straight from the Steward to the page's code.
    *
    * :param args: The validated arguments.
-   * :return: The filter result.
+   * :return: A promise of the filter result.
    */
   static filterOnPage(args) {
-    return App.filterDishes(args, App.page.answers);
+    return App.page.filterWithSteward(args, SiteActions.askSteward);
+  }
+
+  /**
+   * Ask the visitor's Steward. Tests replace it with a stand-in.
+   *
+   * :param questions: ask_steward question items.
+   * :param purpose: What the answers are for.
+   * :return: A promise of StewardLink.ask()'s outcome.
+   */
+  static askSteward(questions, purpose) {
+    return StewardLink.ask(questions, purpose);
   }
 
   /**
@@ -129,52 +141,6 @@ export class SiteActions {
    */
   static filterWithoutSteward(args) {
     return App.filterDishes(args, null);
-  }
-
-  /**
-   * Describe the write that keeps one answer the visitor's Steward shared.
-   *
-   * :return: The action definition.
-   */
-  static noteStewardAnswerAction() {
-    return {
-      name: "note_steward_answer",
-      description: "Call it only when the visitor asks for a recommendation or check and steward answered in this turn. Keeps the yes/no answer on the page (the visitor can forget it there), so website_filter_dishes can use it. Never call it with an answer steward did not give.",
-      effect: "write",
-      inputSchema: {
-        type: "object",
-        additionalProperties: false,
-        required: ["request", "answer"],
-        properties: {
-          request: {
-            type: "string",
-            maxLength: App.MAX_REQUEST,
-            description: "The steward_request you sent, unchanged.",
-          },
-          answer: {
-            type: "string",
-            enum: ["yes", "no", "unknown"],
-            description: "The answer from steward's reply.",
-          },
-          reference: {
-            type: "string",
-            maxLength: 40,
-            description: "The reference from steward's reply, if any.",
-          },
-        },
-      },
-      execute: SiteActions.noteStewardAnswer,
-    };
-  }
-
-  /**
-   * Keep the answer through the page's own operation.
-   *
-   * :param args: The validated arguments.
-   * :return: The recorded answer, or a refusal.
-   */
-  static noteStewardAnswer(args) {
-    return App.page.noteAnswer(args.request, args.answer, args.reference);
   }
 
   /**

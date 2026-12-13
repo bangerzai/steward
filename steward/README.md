@@ -14,9 +14,12 @@ files, no server, no framework, no third-party scripts or fonts.
   recall and flight-rights sites' public lookups, one consent dialog per site.
 - **The ledger.** Every request, every answer, your decision and what came back. Export or
   clear it.
-- **Other sites may ask.** A listed site (such as a café's assistant) can ask a yes/no
-  question: does a dish clash with an allergy, fit the diet, fit a budget? You see the
-  question and the answer in Steward's own window and choose whether to share it.
+- **Places your steward goes with you.** You choose once what your steward may tell other
+  sites (allergies, diet, spending caps; all off to start) and can leave it a note. Open a
+  listed place, such as the demo café, from the Steward page and your steward answers its
+  yes/no questions (does a dish clash with an allergy, fit the diet, fit a budget?) with no
+  pop-ups and no clicks, holding back what it is unsure about. Every question is in the
+  ledger. This needs the place opened from the Steward page, with that page left open.
 
 ## Run it
 
@@ -28,7 +31,9 @@ node SKILL_DIR/scripts/serve_site.mjs steward --port 8080 --open-as localhost
 ```
 
 Open http://localhost:8080. Chat needs your own AI provider key, entered in the page's AI
-model settings. Everything else works without one.
+model settings. Everything else works without one. Run the demo café on
+http://127.0.0.1:8081 (see `demo-cafe/README.md`) and open it with the "Saffron Table (on
+this computer)" button, which shows only when the Steward page itself is on localhost.
 
 After editing `steward.hocon` or `agent-manifest.json`, rebuild and check:
 
@@ -56,8 +61,10 @@ Any static host. `_headers` (Netlify, Cloudflare Pages and compatible hosts) set
 - No `X-Frame-Options` or `frame-ancestors`, because other sites load
   `bridge/action-bridge.html` in a frame.
 
-Before hosting your own copy, set two things in `steward.config.js`: the sites in
-`allowedCallers` (this copy lists the hosted demo café), and `SOURCE_REPO_URL` (this copy
+Before hosting your own copy, set two things in `steward.config.js`: the places in
+`PLACES` (`name`, exact `origin`, the `url` its button opens, and `about`; this copy lists
+the demo café on this computer and the hosted demo café; `allowedCallers` is derived from
+it), and `SOURCE_REPO_URL` (this copy
 points at its public repository, https://github.com/bangerzai/steward; the page also links
 `steward-source.zip`, a zip of this folder served from the site itself). If you
 serve Steward under a subpath, add it to each path in `_headers`.
@@ -68,8 +75,8 @@ This copy is hosted at https://steward-home.pages.dev (network URL
 ## Run your own Steward
 
 1. Copy this folder.
-2. Edit `steward.config.js`: the sites allowed to ask your steward (`allowedCallers`,
-   exact origins, never `*`), and the partner sites (`PEERS`). If you change partners,
+2. Edit `steward.config.js`: the places your steward goes with you (`PLACES`, exact
+   origins, never `*`), and the partner sites (`PEERS`). If you change partners,
    change the same URLs in `steward.hocon`, `allowed_peers` in `agent-manifest.json`,
    `frame-src` in `_headers`, and the lookups in `js/sweep.js`. Then rebuild.
 3. Upload it to any static host with `_headers`.
@@ -84,11 +91,14 @@ This copy is hosted at https://steward-home.pages.dev (network URL
 | `js/turncheck.js` | Says so under the reply when a chat turn claimed a household change and nothing changed, or when the reply does not pass on a recall a site reported. Each site's answer is shown word for word under the reply. The chat cannot add an entry the steward may already use. |
 | `js/compose.js` | Writes each request to another site in code, from shareable entries only, under 140 characters. |
 | `js/ledger.js` | The ledger. |
-| `js/answer.js` | Works out yes, no or unknown for other sites' asks, and the daily limit. |
+| `js/sharing.js` | What your steward may tell other sites: the three switches and the note. |
+| `js/release.js` | The release decision for other sites' asks: hard rules, the cautious judge or code rule, the daily limit, the ledger line. |
+| `js/answer.js` | Works out yes, no or unknown for one question, in code. |
+| `js/companion.js` | Opens places with the steward along, and answers their Steward frames from this tab. |
 | `js/sweep.js` | The keyless recall and flight check. |
 | `site-actions.js` | The actions the assistant may call. Reads return only *Steward can use this* entries. |
 | `site.js` | Starts the assistant. Puts the guard and the ledger on the runtime's consent hook, and shows the full request on each card. |
-| `bridge/bridge-actions.js`, `bridge/ask-window.js` | What other sites may call. |
+| `bridge/bridge-actions.js`, `bridge/relay.js` | What other sites may call, and the relay from the frame to the Steward tab that opened the site. |
 | `steward.hocon` | The agent network. |
 | `runtime/` | The open agentic web runtime, unchanged. |
 
@@ -120,30 +130,64 @@ Steward's bridge is `bridge/action-bridge.html`.
  "answers": [{"kind": "allergen_conflict", "description": "..."},
              {"kind": "diet_fit", "description": "..."},
              {"kind": "within_budget", "description": "..."}],
- "how": "Answers are computed by the steward's code from facts kept in the visitor's browser and shared only after the visitor approves each one in the steward's own window."}
+ "how": "Answers come from the visitor's own Steward tab, when the visitor opened your site from their Steward page. ..."}
 ```
 
-**`ask_steward`** (write, only the origins in `allowedCallers`, answered in Steward's own
-window). Input:
+**`ask_steward`** (read, runs in the hidden frame, only the origins in `PLACES` in
+`steward.config.js`). Input, up to 20 questions in one call:
 
 ```json
-{"kind": "allergen_conflict | diet_fit | within_budget",
- "values": ["1 to 12 strings, each up to 40 characters"],
- "amount": 12.5, "currency": "USD",
- "context": "up to 80 characters, such as the dish name"}
+{"purpose": "up to 200 characters: what the answers are for",
+ "questions": [{"kind": "allergen_conflict | diet_fit | within_budget",
+                "values": ["1 to 12 strings, each up to 40 characters"],
+                "amount": 12.5, "currency": "USD",
+                "context": "up to 80 characters, such as the dish name"}]}
 ```
 
-Returns `{"ok": true, "kind", "answer": "yes" | "no" | "unknown", "reference"}` or
-`{"ok": false, "reason"}`. It never returns the list or the cap.
+Returns `{"ok": true, "reference": "STW-…", "answers": [{"answer": "yes" | "no" | "unknown"}
+or {"answer": "withheld", "note": "The visitor's steward chose not to answer this."}]}` in
+the same order, or `{"ok": false, "reason_code", "reason"}`. It never returns the list, the
+cap or why an answer was held back.
 
-- `allergen_conflict`: yes if a value names a listed allergen (case and plural do not
-  matter; "peanut sauce" matches "peanuts").
-- `diet_fit`: yes if every diet the household follows is among the values, or no diet is set.
-- `within_budget`: `values[0]` is the category; yes if `amount` is at most the cap in the
-  same currency.
-- `unknown` when the fact is missing, is kept on the page, or the cap is in another currency.
-- At most 5 answered asks per calling site, per kind, per day. Every ask is in the ledger.
+**How an ask is answered (zero clicks).** The visitor opens the site from the Steward page
+("Places your steward goes with you"), which uses `window.open` and keeps the link back to
+the Steward tab. The frame cannot read the household (its storage is partitioned), so
+`bridge/relay.js` posts the ask to `window.parent.opener`, only to Steward's own origin,
+with a `MessageChannel` port. The Steward tab (`js/companion.js`) accepts it only from its
+own origin and only from a frame inside a window it opened, acknowledges at once, runs the
+release decision and replies. No acknowledgement in 2 s, or no result in 45 s, gives
+`{"ok": false, "reason_code": "not_with_you", "reason": "Your steward isn't with you on this
+visit. Open this site from your Steward page and it answers for you."}`. Keep the Steward
+page open while you use the site. Tested in Chromium browsers (Edge, Chrome).
 
+**The release decision** (`js/release.js`), per ask:
+
+1. Hard rules in code: the input is valid; the caller is a listed place; the topic's switch
+   is on under "What your steward may tell other sites" (all off until the visitor turns
+   them on; the example household turns all three on); at most 30 asks per site per day, answered or not, checked before
+   anything that costs (over it, the whole ask is refused with `reason_code` `limit`,
+   noted once in the ledger); at most 20 different questions per
+   site, per topic, per day (asking the same question again does not count). A question
+   that fails one is withheld; nothing below can undo that.
+2. Judgement on the rest. With an AI model connected on the Steward page, one headless call
+   to that model (`AssistantMount.judge` in `site.js`, outside the chat) keeps or withholds
+   each question. It sees the site's name and "about" text, the stated purpose, the
+   questions, the switches, the visitor's note and today's counts, never the household. A
+   failure, a 20 s timeout or any reply but the exact JSON shape falls back to the careful
+   code rule: with a note, hold everything back (code cannot read a note); otherwise
+   answer only common food allergens, common diets, and budgets for a category the visitor
+   has a cap for.
+3. Kept questions are answered in code (`js/answer.js`):
+   - `allergen_conflict`: yes if a value names a listed allergen (case and plural do not
+     matter; "peanut sauce" matches "peanuts").
+   - `diet_fit`: yes if every diet the household follows is among the values, or no diet is set.
+   - `within_budget`: `values[0]` is the category; yes if `amount` is at most the cap in the
+     same currency.
+   - `unknown` when the fact is missing, is kept on the page, or the cap is in another currency.
+4. One ledger line per ask: who asked, each question in plain words, what was sent, and why.
+
+The old flow, where `ask_steward` opened Steward's own pop-up window and the visitor pressed
+"Share this answer" for each question, is gone.
 ## Partner sites
 
 Each was built by another entrant in the Open Agentic Web Challenge.

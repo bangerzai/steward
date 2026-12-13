@@ -40,17 +40,15 @@ export class App {
   static BUDGET_CATEGORY = "eating out";
 
   /**
-   * The Steward's limits on one question: values, characters per value, context length,
-   * and the whole request, which the consent card shows up to 140 characters of.
+   * The Steward's limits on one question: values and context length.
    */
   static MAX_VALUES = 12;
   static MAX_CONTEXT = 80;
-  static MAX_REQUEST = 140;
 
   /**
-   * How many dishes one allergen or diet question covers at most.
+   * The most questions the Steward takes in one ask.
    */
-  static GROUP = 3;
+  static MAX_QUESTIONS = 20;
 
   /**
    * The menu. Prices are integer pence. This is the data the assistant reads.
@@ -182,7 +180,8 @@ export class App {
     this.version = 0;
     this.latestOrder = null;
     this.nextOrder = 1001;
-    // The yes/no answers the visitor's Steward shared in this tab. Never their conditions.
+    // The answers the visitor's Steward gave in this tab: yes, no, unknown or withheld.
+    // Never their conditions.
     this.answers = [];
     this.form = document.querySelector("#order-form");
     this.nameField = document.querySelector("#customer-name");
@@ -468,17 +467,16 @@ export class App {
   }
 
   /**
-   * Work out what the Steward's answers say about one dish for one question kind. The
-   * Steward only says yes or no about a set of values, so the rules are set rules:
-   * - allergen_conflict "no" about values V: no allergen in V is the visitor's, so a dish
-   *   whose allergens are all in V is cleared. "yes": one of V is, so a dish that
-   *   contains all of V is ruled out.
-   * - diet_fit "yes" about diets V: the visitor's diet is in V (or they have none), so a
-   *   dish labelled with all of V is cleared. "no": a dish whose labels are all in V is
-   *   ruled out.
+   * Work out what the Steward's answers say about one dish for one question kind. Each
+   * question is about one dish (question() builds it from that dish's own data), so:
+   * - allergen_conflict "no": none of the dish's allergens is the visitor's: cleared.
+   *   "yes": one is: ruled out.
+   * - diet_fit "yes": the dish's labels fit the visitor's diet: cleared. "no": ruled out.
    * - within_budget "yes" about an amount: dishes at or below it are cleared. "no": dishes
    *   at or above it are ruled out.
-   * A dish with no allergens is cleared for allergens without asking.
+   * Older answers about several dishes at once follow the same set rules. "unknown" and
+   * "withheld" settle nothing. A dish with no allergens is cleared for allergens without
+   * asking.
    *
    * :param item: The menu item.
    * :param kind: The question kind.
@@ -491,7 +489,7 @@ export class App {
     }
     let cleared = false;
     for (const answer of answers) {
-      if (answer.kind !== kind || answer.answer === "unknown") {
+      if (answer.kind !== kind || !["yes", "no"].includes(answer.answer)) {
         continue;
       }
       const yes = answer.answer === "yes";
@@ -532,55 +530,26 @@ export class App {
   }
 
   /**
-   * Build the text of one Steward question, as the assistant sends it.
+   * Build the Steward question about one dish, from the menu data only, or null when the
+   * dish gives nothing to ask (a diet question about a dish with no diet label).
    *
    * :param kind: The question kind.
-   * :param values: The values, at most 12.
-   * :param amount: The amount in pence for within_budget, or null.
-   * :param context: What the question is about, such as dish names.
-   * :return: The request text.
+   * :param item: The menu item.
+   * :return: {kind, values, amount, context}, with amount in pence or null, or null.
    */
-  static requestText(kind, values, amount, context) {
-    const money = amount === null ? "" : ` amount: ${(amount / 100).toFixed(2)} GBP.`;
-    return `${kind}? values: ${values.join(", ")}.${money} For: ${context}.`;
-  }
-
-  /**
-   * Build one Steward question about a group of dishes, or null when the group cannot
-   * make one: no shared values, too many values or too long a text.
-   *
-   * :param kind: The question kind.
-   * :param group: The dishes, in menu order.
-   * :return: {kind, values, amount, context, request}, or null.
-   */
-  static question(kind, group) {
+  static question(kind, item) {
     let values = [];
     let amount = null;
-    let context = "";
     if (kind === "allergen_conflict") {
-      // Every allergen of every dish in the group, in the page's order.
-      for (const allergen of App.ALLERGENS) {
-        for (const item of group) {
-          if (item.allergens.includes(allergen) && !values.includes(allergen)) {
-            values.push(allergen);
-          }
-        }
-      }
+      values = App.ALLERGENS.filter((allergen) => item.allergens.includes(allergen));
     } else if (kind === "diet_fit") {
-      // Only the labels every dish in the group has.
-      values = App.DIETS.filter((diet) => group.every((item) => item.diets.includes(diet)));
+      values = App.DIETS.filter((diet) => item.diets.includes(diet));
     } else {
       values = [App.BUDGET_CATEGORY];
-      amount = group[0].price;
+      amount = item.price;
     }
-    if (kind === "within_budget") {
-      context = `dishes up to ${App.money(amount)}`;
-    } else {
-      context = group.map((item) => item.name).join(", ");
-    }
-    const request = App.requestText(kind, values, amount, context);
-    if (!values.length || values.length > App.MAX_VALUES || context.length > App.MAX_CONTEXT
-      || request.length > App.MAX_REQUEST) {
+    const context = item.name;
+    if (!values.length || values.length > App.MAX_VALUES || context.length > App.MAX_CONTEXT) {
       return null;
     }
     return {
@@ -588,8 +557,43 @@ export class App {
       values: values,
       amount: amount,
       context: context,
-      request: request,
     };
+  }
+
+  /**
+   * Turn a question into one item of ask_steward's questions, with the amount in pounds.
+   *
+   * :param question: A question from question().
+   * :return: {kind, values, context, amount?, currency?}.
+   */
+  static stewardArgs(question) {
+    const args = {
+      kind: question.kind,
+      values: [...question.values],
+      context: question.context,
+    };
+    if (question.amount !== null) {
+      args.amount = question.amount / 100;
+      args.currency = "GBP";
+    }
+    return args;
+  }
+
+  /**
+   * Find the recorded answer to this exact question.
+   *
+   * :param question: The question from question().
+   * :param answers: The Steward's recorded answers.
+   * :return: The answer, or null.
+   */
+  static answerTo(question, answers) {
+    for (const answer of answers) {
+      if (answer.kind === question.kind && answer.amount === question.amount
+        && answer.values.length === question.values.length && App.within(answer.values, question.values)) {
+        return answer;
+      }
+    }
+    return null;
   }
 
   /**
@@ -600,79 +604,63 @@ export class App {
    * :return: True when an answer has the same kind, values and amount.
    */
   static asked(question, answers) {
-    for (const answer of answers) {
-      if (answer.kind === question.kind && answer.amount === question.amount
-        && answer.values.length === question.values.length && App.within(answer.values, question.values)) {
-        return true;
-      }
-    }
-    return false;
+    return App.answerTo(question, answers) !== null;
   }
 
   /**
-   * Pick the next question for one kind: the open dishes, in menu order, three at a time
-   * and then one at a time; for the budget, the dearest open dish, or after a "no" the
-   * middle-priced one, since a "yes" clears every dish at or below that price.
+   * Say what the Steward's answers mean for one dish over every concern.
    *
-   * :param kind: The question kind.
-   * :param open: The dishes still open for this kind, in menu order.
+   * :param item: The menu item.
+   * :param kinds: The question kinds.
    * :param answers: The Steward's recorded answers.
-   * :return: The question, or null when none is left to ask.
+   * :return: "cleared", "ruled_out", "withheld", "unknown" or "not checked".
    */
-  static nextQuestionFor(kind, open, answers) {
-    if (kind === "diet_fit") {
-      // A dish with no diet label cannot be asked about: no diet would be in the question.
-      open = open.filter((item) => item.diets.length > 0);
-    }
-    if (open.length === 0) {
-      return null;
-    }
-    if (kind === "within_budget") {
-      const byPrice = [...open].sort((a, b) => b.price - a.price);
-      const saidNo = answers.some((answer) => answer.kind === kind && answer.answer === "no");
-      const pick = saidNo ? byPrice[Math.floor(byPrice.length / 2)] : byPrice[0];
-      const question = App.question(kind, [pick]);
-      return question && !App.asked(question, answers) ? question : null;
-    }
-    for (let size = Math.min(App.GROUP, open.length); size >= 1; size -= 1) {
-      const question = App.question(kind, open.slice(0, size));
-      if (question && !App.asked(question, answers)) {
-        return question;
+  static stewardStatus(item, kinds, answers) {
+    const open = [];
+    for (const kind of kinds) {
+      const status = App.statusFor(item, kind, answers);
+      if (status === "ruled_out") {
+        return "ruled_out";
+      }
+      if (status === "open") {
+        const question = App.question(kind, item);
+        const answer = question === null ? null : App.answerTo(question, answers);
+        open.push(answer === null ? "not checked" : answer.answer);
       }
     }
-    return null;
+    for (const status of ["withheld", "unknown", "not checked"]) {
+      if (open.includes(status)) {
+        return status;
+      }
+    }
+    return "cleared";
   }
 
   /**
    * Filter the menu in code, so the assistant never does the filtering or the arithmetic.
    * First the filters the visitor stated themselves, then, for each concern, what the
-   * visitor's Steward has answered. Then pick the one Steward question that settles the
-   * most of what is left.
+   * visitor's Steward has answered.
    *
    * :param args: concerns (a list of "allergens", "diet", "budget"), exclude_allergens,
    *   diet and max_price in pounds. Each is optional.
    * :param answers: The Steward's recorded answers, or null where the Steward cannot be
    *   asked, as in the action bridge.
-   * :return: The dishes that fit, the dishes left out with a reason, and, when the
-   *   Steward can be asked, steward_request and steward_note.
+   * :return: {dishes, left_out}. With concerns, each dish has steward: "cleared",
+   *   "unknown", "withheld" or "not checked"; without the Steward, a steward_note.
    */
   static filterDishes(args, answers) {
     const exclude = args.exclude_allergens || [];
     const diet = args.diet || null;
     const maxPence = args.max_price === undefined || args.max_price === null ? null : Math.round(args.max_price * 100);
-    const kinds = [];
-    for (const [concern, kind] of Object.entries(App.CONCERNS)) {
-      if ((args.concerns || []).includes(concern)) {
-        kinds.push(kind);
-      }
-    }
+    const kinds = App.kindsFor(args);
     const steward = answers !== null && kinds.length > 0;
     const known = answers || [];
     const dishes = [];
-    const candidates = [];
     const leftOut = [];
     for (const item of App.MENU) {
-      const reason = App.statedReason(item, exclude, diet, maxPence) || App.stewardReason(item, kinds, known, steward);
+      const stated = App.statedReason(item, exclude, diet, maxPence);
+      const status = steward ? App.stewardStatus(item, kinds, known) : null;
+      const reason = stated || (status === "ruled_out" ? App.stewardReason(item, kinds, known) : null);
       if (reason) {
         leftOut.push({
           id: item.id,
@@ -683,10 +671,9 @@ export class App {
       }
       const dish = App.dishState(item);
       if (steward) {
-        dish.steward = kinds.every((kind) => App.statusFor(item, kind, known) === "cleared") ? "cleared" : "not checked";
+        dish.steward = status;
       }
       dishes.push(dish);
-      candidates.push(item);
     }
     const result = {
       dishes: dishes,
@@ -695,10 +682,21 @@ export class App {
     if (answers === null && kinds.length) {
       result.steward_note = "Checks with the visitor's Steward run only on Saffron Table's own page.";
     }
-    if (steward) {
-      Object.assign(result, App.stewardAdvice(kinds, candidates, known));
-    }
     return result;
+  }
+
+  /**
+   * :param args: The filter's arguments.
+   * :return: The question kinds for the concerns, in the order allergens, diet, budget.
+   */
+  static kindsFor(args) {
+    const kinds = [];
+    for (const [concern, kind] of Object.entries(App.CONCERNS)) {
+      if ((args.concerns || []).includes(concern)) {
+        kinds.push(kind);
+      }
+    }
+    return kinds;
   }
 
   /**
@@ -730,13 +728,9 @@ export class App {
    * :param item: The menu item.
    * :param kinds: The question kinds the visitor's concerns map to.
    * :param answers: The Steward's recorded answers.
-   * :param steward: Whether the Steward's answers apply here.
    * :return: The reason, or null when no answer rules the dish out.
    */
-  static stewardReason(item, kinds, answers, steward) {
-    if (!steward) {
-      return null;
-    }
+  static stewardReason(item, kinds, answers) {
     for (const kind of kinds) {
       if (App.statusFor(item, kind, answers) === "ruled_out") {
         return App.ruledOutReason(kind);
@@ -746,99 +740,118 @@ export class App {
   }
 
   /**
-   * Choose the next Steward question and say what the assistant should do with it.
+   * The questions still to ask for a filter: one per dish still in, per concern, that the
+   * Steward has not answered yet, dish by dish in menu order.
    *
-   * :param kinds: The question kinds, in the order allergens, diet, budget.
-   * :param candidates: The dishes still in, in menu order.
+   * :param args: The filter's arguments.
    * :param answers: The Steward's recorded answers.
-   * :return: {steward_request, steward_note}.
+   * :return: The questions from question(), all of them (the caller sends MAX_QUESTIONS).
    */
-  static stewardAdvice(kinds, candidates, answers) {
-    const notes = [];
-    for (const kind of kinds) {
-      if (answers.some((answer) => answer.kind === kind && answer.answer === "unknown")) {
-        notes.push(`The visitor's Steward answered "unknown" to ${kind}: tell the visitor, and ask what they would like to do.`);
-        continue;
-      }
-      const open = candidates.filter((item) => App.statusFor(item, kind, answers) === "open");
-      const question = App.nextQuestionFor(kind, open, answers);
-      if (question !== null) {
-        return {
-          steward_request: question.request,
-          steward_note: `${notes.join(" ")} Send steward_request unchanged to steward, at most once per visitor message. Until it answers, recommend only dishes marked cleared.`.trim(),
-        };
+  static questionsFor(args, answers) {
+    const kinds = App.kindsFor(args);
+    const result = App.filterDishes(args, answers);
+    const questions = [];
+    for (const dish of result.dishes) {
+      const item = App.findItem(dish.id);
+      for (const kind of kinds) {
+        if (App.statusFor(item, kind, answers) !== "open") {
+          continue;
+        }
+        const question = App.question(kind, item);
+        if (question !== null && !App.asked(question, answers)) {
+          questions.push(question);
+        }
       }
     }
-    const unchecked = candidates.filter((item) => !kinds.every((kind) => App.statusFor(item, kind, answers) === "cleared"));
-    if (unchecked.length) {
-      notes.push("Dishes marked \"not checked\" cannot be checked with the Steward: say so and let the visitor decide.");
-    } else {
-      notes.push("No Steward question is needed: the dishes listed are cleared.");
-    }
-    return {
-      steward_request: null,
-      steward_note: notes.join(" "),
-    };
+    return questions;
   }
 
   /**
-   * Read a Steward question back from its request text, as filterDishes() wrote it.
+   * The chat's filter on the page: ask the visitor's Steward itself, in one ask, about
+   * every dish still in for each concern, keep the answers on the page, and filter again.
+   * The answers go from the Steward to this code; no model retypes them.
    *
-   * :param request: The request text.
-   * :return: {kind, values, amount, context}, or null when the text is not such a question.
+   * :param args: The filter's arguments.
+   * :param ask: async (questions, purpose) giving an outcome from StewardLink.ask().
+   * :return: The filter result with a short steward_note for the assistant.
    */
-  static parseRequest(request) {
-    const match = /^(allergen_conflict|diet_fit|within_budget)\? values: ([^.]+)\.(?: amount: (\d+(?:\.\d{1,2})?) GBP\.)? For: (.+?)\.?$/.exec(String(request).trim());
-    if (!match) {
-      return null;
+  async filterWithSteward(args, ask) {
+    const kinds = App.kindsFor(args);
+    if (!kinds.length) {
+      return App.filterDishes(args, this.answers);
     }
-    const kind = match[1];
-    const values = match[2].split(",").map((value) => value.trim());
-    const amount = match[3] === undefined ? null : Math.round(Number(match[3]) * 100);
-    const vocabulary = kind === "allergen_conflict" ? App.ALLERGENS : kind === "diet_fit" ? App.DIETS : [App.BUDGET_CATEGORY];
-    if (!App.within(values, vocabulary) || new Set(values).size !== values.length || values.length > App.MAX_VALUES) {
-      return null;
+    const pending = App.questionsFor(args, this.answers);
+    const sent = pending.slice(0, App.MAX_QUESTIONS);
+    let note = "";
+    if (sent.length) {
+      const outcome = await ask(sent.map(App.stewardArgs), "Checking which dishes suit the visitor's household, for their order.");
+      if (outcome.type === "answers") {
+        sent.forEach((question, index) => this.noteAnswer(question, outcome.answers[index], outcome.reference, "chat"));
+        note = `Checked ${sent.length === 1 ? "1 question" : `${sent.length} questions`} with the visitor's Steward (reference ${outcome.reference}).`;
+      } else {
+        note = App.stewardTrouble(outcome);
+      }
     }
-    if ((kind === "within_budget") !== (amount !== null)) {
-      return null;
+    const result = App.filterDishes(args, this.answers);
+    const notes = [note];
+    // Some answers settle other dishes too, so count what is still open now.
+    const left = App.questionsFor(args, this.answers).length;
+    if (note.startsWith("Checked") && left > 0) {
+      notes.push(`${left} more ${left === 1 ? "question is" : "questions are"} left: call website_filter_dishes again with the same arguments to check the rest.`);
     }
-    return {
-      kind: kind,
-      values: values,
-      amount: amount,
-      context: match[4],
-    };
+    notes.push("Recommend only dishes marked cleared. unknown: the Steward didn't know. withheld: the Steward chose not to answer. not checked: not asked. Tell the visitor about those and let them decide.");
+    result.steward_note = notes.filter(Boolean).join(" ");
+    return result;
   }
 
   /**
-   * Keep one answer the visitor's Steward shared, for the question in request, and show
-   * it on the page. A newer answer to the same question replaces the older one.
+   * Say, for the assistant, why the Steward gave no answers.
    *
-   * :param request: The exact request text that was sent to the Steward.
-   * :param answer: "yes", "no" or "unknown".
-   * :param reference: The Steward's reference for the answer, or empty.
-   * :param direct: True only when the page's own "Check a dish with your Steward" panel got the
-   *   answer straight from the Steward (steward-try.js), not relayed by a model. The
-   *   assistant's action passes three arguments, so it can never set this.
+   * :param outcome: An outcome from StewardLink.ask() other than answers.
+   * :return: The note.
+   */
+  static stewardTrouble(outcome) {
+    if (outcome.type === "not_with_you") {
+      return "The visitor's Steward isn't with them on this visit, so nothing was checked. Tell the visitor: open Saffron Table from their Steward page, and their Steward answers for them.";
+    }
+    if (outcome.type === "refused") {
+      return `The visitor's Steward didn't answer: ${outcome.reason}`;
+    }
+    return "The visitor's Steward couldn't be reached just now, so nothing was checked. Tell the visitor and suggest trying again.";
+  }
+
+  /**
+   * Keep one answer from the visitor's Steward for one question, and show it on the page.
+   * A newer answer to the same question replaces the older one. Only this page's code
+   * calls it, with what the Steward sent: the panel and the chat's filter.
+   *
+   * :param question: The question that was sent, from question().
+   * :param answer: "yes", "no", "unknown" or "withheld".
+   * :param reference: The Steward's reference, or empty.
+   * :param via: "panel" when the visitor asked with "Ask my Steward", or "chat".
    * :return: {ok: true, recorded, answers}, or a refusal.
    */
-  noteAnswer(request, answer, reference, direct = false) {
-    const question = App.parseRequest(request);
-    if (question === null) {
-      return App.refusal("Pass the steward_request text from website_filter_dishes unchanged.", "request");
+  noteAnswer(question, answer, reference, via = "chat") {
+    const vocabulary = question && question.kind === "allergen_conflict" ? App.ALLERGENS
+      : question && question.kind === "diet_fit" ? App.DIETS : [App.BUDGET_CATEGORY];
+    if (!question || !Object.values(App.CONCERNS).includes(question.kind) || !Array.isArray(question.values)
+      || !question.values.length || !App.within(question.values, vocabulary)
+      || (question.kind === "within_budget") !== (typeof question.amount === "number")) {
+      return App.refusal("That isn't a question this page asks.", "question");
     }
-    if (!["yes", "no", "unknown"].includes(answer)) {
-      return App.refusal("The answer must be yes, no or unknown.", "answer");
+    if (!["yes", "no", "unknown", "withheld"].includes(answer)) {
+      return App.refusal("The answer must be yes, no, unknown or withheld.", "answer");
     }
     const recorded = {
-      ...question,
+      kind: question.kind,
+      values: [...question.values],
+      amount: question.kind === "within_budget" ? question.amount : null,
+      context: String(question.context || "").slice(0, App.MAX_CONTEXT),
       answer: answer,
       reference: String(reference || "").trim().slice(0, 40),
+      via: via === "panel" ? "panel" : "chat",
     };
-    if (direct === true) {
-      recorded.direct = true;
-    }
-    this.answers = this.answers.filter((kept) => !App.asked(question, [kept]));
+    this.answers = this.answers.filter((kept) => !App.asked(recorded, [kept]));
     this.answers.push(recorded);
     this.renderAnswers();
     return {
@@ -879,8 +892,10 @@ export class App {
   static answerText(answer) {
     const asked = `Asked about ${App.topicWords(answer.kind)} for "${answer.context}": ${App.askedValues(answer)}.`;
     const reference = answer.reference ? ` (reference ${answer.reference})` : "";
-    const said = answer.answer === "unknown" ? "Your Steward didn't know" : `Your Steward said ${answer.answer}`;
-    const source = answer.direct ? " You checked this dish yourself." : "";
+    const said = answer.answer === "unknown" ? "Your Steward didn't know"
+      : answer.answer === "withheld" ? "Your Steward chose not to answer"
+        : `Your Steward said ${answer.answer}`;
+    const source = answer.via === "panel" ? " You asked this yourself." : "";
     return `${asked} ${said}${reference}.${source}`;
   }
 

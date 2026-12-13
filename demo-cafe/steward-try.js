@@ -3,132 +3,12 @@
 //   <script type="module" src="steward-try.js"></script>
 //
 // The question is built in code from the menu data only (App.question in script.js, the
-// same code the assistant's filter uses). The visitor's click on "Ask my Steward"
-// opens the Steward's own window at once, so pop-up blockers allow it, and asks
-// ask_steward there through the Steward's action bridge. A shared answer is kept with
-// App.page.noteAnswer, like one the assistant notes, and marked as coming straight from
-// the Steward.
-//
-// The chat opens the Steward's window through the runtime's one shared window prompt
-// (setActionWindowPrompt in runtime/action-transport.js), which has no way to read or put
-// back the chat's prompt. So this panel does not use that prompt at all: it opens the
-// window itself and connects to it with its own client below. The chat and this panel
-// each have their own window and their own connection, and cannot affect each other.
+// same code the chat's filter uses). "Ask my Steward" asks through StewardLink
+// (steward-link.js) and shows the answer right here. The Steward answers only when the
+// visitor opened this café from their Steward page; otherwise the panel says how to do
+// that. An answer is kept with App.page.noteAnswer, marked as asked from this panel.
 import { App } from "./script.js";
-import { ActionBridgeClient } from "./runtime/action-transport.js";
-
-/**
- * The Steward's action bridge page. The one place this panel takes the Steward's address
- * from; README.md "Hosting: what to change" lists it.
- */
-export const STEWARD_BRIDGE_URL = "https://steward-home.pages.dev/bridge/action-bridge.html";
-
-/**
- * A connection to the Steward's bridge in a window the visitor's click already opened.
- *
- * It reuses the runtime's client for requests and clean-up (request, dispose) and only
- * replaces connect(), which in the runtime opens the window through the shared prompt.
- * The handshake is the runtime's: wait for "ready" from that window on the Steward's
- * origin, then hand it one end of a MessageChannel.
- */
-export class StewardWindowClient extends ActionBridgeClient {
-  /**
-   * The runtime's bridge protocol name (runtime/action-transport.js).
-   */
-  static PROTOCOL = "nsdeploy-actions-v1";
-
-  /**
-   * How long the Steward's page has to load and say it is ready.
-   */
-  static HANDSHAKE_MS = 30000;
-
-  /**
-   * How often to check whether the visitor closed the Steward's window.
-   */
-  static CLOSE_CHECK_MS = 500;
-
-  /**
-   * :param url: The Steward's bridge page.
-   * :param popup: The window the visitor's click opened on that page.
-   */
-  constructor(url, popup) {
-    super(url, "Steward");
-    this.popup = popup;
-    // Why the connection ended early, for the visitor's message.
-    this.closedByVisitor = false;
-    this.unreachable = false;
-  }
-
-  /**
-   * Connect to the bridge in the already open window.
-   *
-   * :return: A promise that resolves once connected, or rejects when the window is closed,
-   *   the page does not answer in time, or dispose() is called.
-   */
-  connect() {
-    const origin = new URL(this.url).origin;
-    const ready = new Promise((resolve, reject) => {
-      const receive = (event) => {
-        if (event.source !== this.popup || event.origin !== origin
-          || event.data?.protocol !== StewardWindowClient.PROTOCOL || event.data?.type !== "ready") {
-          return;
-        }
-        const channel = new MessageChannel();
-        this.port = channel.port1;
-        this.port.onmessage = this.receive.bind(this);
-        this.popup.postMessage({ protocol: StewardWindowClient.PROTOCOL, type: "connect" }, origin, [channel.port2]);
-        this.handshakeCleanup();
-        this.rejectHandshake = null;
-        resolve();
-      };
-      const timer = setTimeout(() => {
-        this.unreachable = true;
-        this.handshakeCleanup();
-        this.rejectHandshake = null;
-        reject(new Error("The Steward's page did not answer in time."));
-      }, StewardWindowClient.HANDSHAKE_MS);
-      // dispose() calls these, as it does for the runtime's own connect().
-      this.rejectHandshake = reject;
-      this.handshakeCleanup = () => {
-        clearTimeout(timer);
-        window.removeEventListener("message", receive);
-      };
-      window.addEventListener("message", receive);
-    });
-    // From the start, not only once connected, so closing the window early is noticed.
-    this.closeWatch = setInterval(this.checkClosed.bind(this), StewardWindowClient.CLOSE_CHECK_MS);
-    return ready;
-  }
-
-  /**
-   * End the connection when the visitor closed the Steward's window.
-   */
-  checkClosed() {
-    if (this.popup && this.popup.closed) {
-      this.closedByVisitor = true;
-      this.dispose();
-    }
-  }
-
-  /**
-   * Settle the request a bridge reply answers, as the runtime's client does.
-   *
-   * :param message: The port's message event.
-   */
-  receive({ data }) {
-    const waiting = this.pending.get(data?.id);
-    if (!waiting) {
-      return;
-    }
-    this.pending.delete(data.id);
-    clearTimeout(waiting.timer);
-    if (data.ok) {
-      waiting.resolve(data.value);
-    } else {
-      waiting.reject(new Error(data.error));
-    }
-  }
-}
+import { StewardLink, STEWARD_BRIDGE_URL, STEWARD_HOME_URL } from "./steward-link.js";
 
 /**
  * The "Check a dish with your Steward" panel in the "Your Steward" section.
@@ -140,28 +20,19 @@ export class StewardTry {
   static panel = null;
 
   /**
-   * The size of the Steward's window, as the chat opens it.
+   * What the panel tells the Steward the answer is for.
    */
-  static WINDOW_FEATURES = "popup,width=700,height=650";
+  static PURPOSE = "The visitor is checking one dish on the menu before ordering.";
 
   /**
-   * The Steward's reason when the visitor pressed "Don't share" (steward/bridge/ask-window.js).
-   */
-  static NOT_SHARED = /chose not to share/i;
-
-  /**
-   * Find the panel's elements. Tests can replace how the window opens and how the
-   * client is made.
+   * Find the panel's elements. Tests can replace how the Steward is asked.
    *
-   * :param options: openWindow(url) returning a window or null, and
-   *   createClient(url, popup) returning a client with connect, request and dispose.
+   * :param options: ask(questions, purpose) giving a promise of an outcome, as
+   *   StewardLink.ask() does.
    */
   constructor(options = {}) {
-    this.openWindow = options.openWindow || StewardTry.openStewardWindow;
-    this.createClient = options.createClient || StewardTry.newClient;
-    this.client = null;
+    this.ask = options.ask || ((questions, purpose) => StewardLink.ask(questions, purpose));
     this.busy = false;
-    this.cancelled = false;
     this.dish = document.querySelector("#try-dish");
     this.topics = [
       document.querySelector("#try-topic-allergens"),
@@ -171,27 +42,7 @@ export class StewardTry {
     this.questionText = document.querySelector("#try-question");
     this.sentList = document.querySelector("#try-sent");
     this.askButton = document.querySelector("#try-ask");
-    this.cancelButton = document.querySelector("#try-cancel");
     this.status = document.querySelector("#try-status");
-  }
-
-  /**
-   * Open the Steward's window. Call it only inside the visitor's click.
-   *
-   * :param url: The Steward's bridge page.
-   * :return: The window, or null when the browser blocked it.
-   */
-  static openStewardWindow(url) {
-    return window.open(url, "_blank", StewardTry.WINDOW_FEATURES);
-  }
-
-  /**
-   * :param url: The Steward's bridge page.
-   * :param popup: The open window.
-   * :return: A new client for that window.
-   */
-  static newClient(url, popup) {
-    return new StewardWindowClient(url, popup);
   }
 
   /**
@@ -215,7 +66,6 @@ export class StewardTry {
       radio.addEventListener("change", this.render.bind(this));
     }
     this.askButton.addEventListener("click", this.onAsk.bind(this));
-    this.cancelButton.addEventListener("click", this.cancel.bind(this));
     this.render();
   }
 
@@ -234,8 +84,8 @@ export class StewardTry {
   }
 
   /**
-   * Build the exact ask_steward input for one dish and one topic, from the menu data only,
-   * with the question code the assistant's filter uses.
+   * Build the exact question for one dish and one topic, from the menu data only, with
+   * the question code the chat's filter uses.
    *
    * :param dishId: The menu id.
    * :param topic: "allergens", "diet" or "budget".
@@ -257,24 +107,15 @@ export class StewardTry {
     if (kind === "diet_fit" && item.diets.length === 0) {
       return { ok: false, message: `${item.name} has none of our diet labels (${App.DIETS.join(", ")}), so there's nothing to check for diet. Pick another dish, or check allergies or budget.` };
     }
-    const question = App.question(kind, [item]);
+    const question = App.question(kind, item);
     if (question === null) {
       return { ok: false, message: `We can't check ${item.name} with your Steward. Pick another dish.` };
-    }
-    const args = {
-      kind: question.kind,
-      values: [...question.values],
-      context: question.context,
-    };
-    if (question.amount !== null) {
-      args.amount = question.amount / 100;
-      args.currency = "GBP";
     }
     return {
       ok: true,
       item: item,
       question: question,
-      args: args,
+      args: App.stewardArgs(question),
       sentence: StewardTry.questionSentence(question),
     };
   }
@@ -312,7 +153,7 @@ export class StewardTry {
   /**
    * List exactly what is sent, by label, in plain words, for the panel.
    *
-   * :param args: The ask_steward input from compose().
+   * :param args: The question item from compose().
    * :return: [label, value] pairs.
    */
   static sentRows(args) {
@@ -352,12 +193,10 @@ export class StewardTry {
       this.sentList.hidden = false;
     }
     this.askButton.disabled = this.busy || !composed.ok;
-    this.cancelButton.hidden = !this.busy;
   }
 
   /**
-   * Handle "Ask my Steward". The window opens here, inside the click, before
-   * anything waits, so the browser does not block it.
+   * Handle "Ask my Steward": ask, then show the outcome here.
    *
    * :return: A promise of the outcome, or the outcome at once when nothing was asked.
    */
@@ -367,136 +206,45 @@ export class StewardTry {
     }
     const composed = StewardTry.compose(this.dish.value, this.topic());
     if (!composed.ok) {
-      this.status.textContent = composed.message;
+      this.status.replaceChildren(composed.message);
       return { type: "nothing" };
     }
-    const popup = this.openWindow(STEWARD_BRIDGE_URL);
-    if (!popup) {
-      return this.show({ type: "blocked" });
-    }
-    return this.run(composed, popup);
+    return this.run(composed);
   }
 
   /**
-   * Ask the Steward in the open window and show and keep the outcome.
+   * Ask the Steward and show and keep the outcome.
    *
    * :param composed: The question from compose().
-   * :param popup: The Steward's window.
    * :return: The outcome.
    */
-  async run(composed, popup) {
-    const client = this.createClient(STEWARD_BRIDGE_URL, popup);
-    this.client = client;
-    this.cancelled = false;
+  async run(composed) {
     this.setBusy(true);
-    this.status.textContent = "Your Steward's window is open. Check the question there and choose whether to share the answer, or press Cancel here.";
+    this.status.replaceChildren("Asking your Steward…");
     let outcome = null;
     try {
-      await client.connect();
-      const value = await client.request("execute", {
-        name: "ask_steward",
-        args: composed.args,
-        requestId: StewardTry.requestId(),
-        slyData: {},
-      });
-      outcome = StewardTry.outcomeFromValue(value, composed);
-    } catch (error) {
-      outcome = StewardTry.outcomeFromError(error, client, this.cancelled);
+      outcome = await this.ask([composed.args], StewardTry.PURPOSE);
+    } catch {
+      outcome = { type: "failed" };
     } finally {
-      client.dispose();
-      this.client = null;
       this.setBusy(false);
     }
-    if (outcome.type === "answer") {
-      App.page.noteAnswer(composed.question.request, outcome.answer, outcome.reference, true);
+    if (outcome.type === "answers") {
+      outcome = { type: "answer", answer: outcome.answers[0], reference: outcome.reference };
+      App.page.noteAnswer(composed.question, outcome.answer, outcome.reference, "panel");
     }
     this.show(outcome, composed);
     return outcome;
   }
 
   /**
-   * Stop a running ask: close the Steward's window and share nothing.
-   */
-  cancel() {
-    if (this.client) {
-      this.cancelled = true;
-      this.client.dispose();
-    }
-  }
-
-  /**
-   * Turn the running state on or off, keeping keyboard focus on a visible button.
+   * Turn the running state on or off. The button keeps focus when it had it.
    *
    * :param busy: True while an ask runs.
    */
   setBusy(busy) {
-    const focused = document.activeElement;
     this.busy = busy;
     this.render();
-    if (busy && focused === this.askButton) {
-      this.cancelButton.focus();
-    } else if (!busy && (focused === this.cancelButton || focused === document.body)) {
-      this.askButton.focus();
-    }
-  }
-
-  /**
-   * Make a request id the Steward has not seen.
-   *
-   * :return: The id.
-   */
-  static requestId() {
-    if (globalThis.crypto && typeof globalThis.crypto.randomUUID === "function") {
-      return `try-${globalThis.crypto.randomUUID()}`;
-    }
-    return `try-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  }
-
-  /**
-   * Turn the Steward's reply into an outcome.
-   *
-   * :param value: What ask_steward returned.
-   * :param composed: The question from compose().
-   * :return: The outcome.
-   */
-  static outcomeFromValue(value, composed) {
-    if (value && value.ok === true && value.kind === composed.args.kind
-      && ["yes", "no", "unknown"].includes(value.answer)) {
-      return {
-        type: "answer",
-        answer: value.answer,
-        reference: String(value.reference || "").slice(0, 40),
-      };
-    }
-    if (value && value.ok === false) {
-      const reason = String(value.reason || "");
-      return StewardTry.NOT_SHARED.test(reason) ? { type: "declined" } : { type: "refused", reason: reason };
-    }
-    return { type: "failed" };
-  }
-
-  /**
-   * Turn a failed connection or request into an outcome.
-   *
-   * :param error: The error.
-   * :param client: The client, which knows whether the window was closed or never answered.
-   * :param cancelled: True when the visitor pressed Cancel.
-   * :return: The outcome.
-   */
-  static outcomeFromError(error, client, cancelled) {
-    if (cancelled) {
-      return { type: "cancelled" };
-    }
-    if (client.closedByVisitor) {
-      return { type: "closed" };
-    }
-    if (client.unreachable) {
-      return { type: "unreachable" };
-    }
-    if (/timed out/i.test(String(error && error.message))) {
-      return { type: "timeout" };
-    }
-    return { type: "failed" };
   }
 
   /**
@@ -510,31 +258,25 @@ export class StewardTry {
     switch (outcome.type) {
       case "answer":
         return StewardTry.answerMessage(outcome, composed);
-      case "declined":
-        return "You didn't share the answer, so we know nothing more and kept nothing.";
+      case "not_with_you":
+        return "Your Steward isn't with you on this visit, so we couldn't ask it. Go to your Steward page and open Saffron Table from there. Then your Steward answers for you.";
       case "refused":
         return outcome.reason
           ? `Your Steward didn't answer: ${outcome.reason}`
           : "Your Steward didn't answer and gave no reason. Try again later.";
-      case "blocked":
-        return "Your browser blocked your Steward's window. Allow pop-ups for this page, then press Ask my Steward again.";
-      case "closed":
-        return "Your Steward's window closed before you shared an answer, so nothing was shared. Press Ask my Steward to try again.";
       case "unreachable":
         return "We couldn't reach your Steward, so nothing was asked. Check your connection and try again.";
       case "timeout":
         return "Your Steward took too long to answer, so we stopped waiting and kept nothing. Try again.";
-      case "cancelled":
-        return "Cancelled. We closed your Steward's window and nothing was shared.";
       case "busy":
-        return "We're already waiting for your Steward. Answer in its window, or press Cancel.";
+        return "We're already waiting for your Steward.";
       default:
         return "Something went wrong while asking your Steward, so we kept no answer. Try again.";
     }
   }
 
   /**
-   * Say what a shared answer means for the dish.
+   * Say what an answer means for the dish.
    *
    * :param outcome: An "answer" outcome.
    * :param composed: The question from compose().
@@ -543,6 +285,9 @@ export class StewardTry {
   static answerMessage(outcome, composed) {
     const name = composed.item.name;
     const kind = composed.args.kind;
+    if (outcome.answer === "withheld") {
+      return "Your Steward chose not to answer that. We noted it in the answers above.";
+    }
     let meaning = "";
     if (outcome.answer === "unknown") {
       meaning = "Your Steward doesn't know enough to say.";
@@ -562,14 +307,22 @@ export class StewardTry {
   }
 
   /**
-   * Show an outcome in the panel's live region.
+   * Show an outcome in the panel's live region. When the Steward isn't with the visitor,
+   * the message ends with a link to the Steward page.
    *
    * :param outcome: The outcome.
    * :param composed: The question from compose(), for an answer.
    * :return: The outcome.
    */
   show(outcome, composed) {
-    this.status.textContent = StewardTry.outcomeMessage(outcome, composed);
+    const parts = [StewardTry.outcomeMessage(outcome, composed)];
+    if (outcome.type === "not_with_you") {
+      const link = document.createElement("a");
+      link.href = STEWARD_HOME_URL;
+      link.textContent = "Your Steward page";
+      parts.push(" ", link);
+    }
+    this.status.replaceChildren(...parts);
     return outcome;
   }
 }

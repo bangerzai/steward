@@ -1,18 +1,46 @@
 // Steward's settings. This is the one file to edit when you make Steward yours.
-// No DOM here: the page, the actions, the bridge window and the Node tests all read it.
+// No DOM here: the page, the actions, the bridge frame and the Node tests all read it.
 
 /**
- * The sites that may ask this steward yes/no questions about your household
- * (the ask_steward action in bridge/bridge-actions.js). Exact origins with the port,
- * never "*". Each answer still needs your approval in the steward's own window.
+ * The places your steward goes with you. The page lists each one with a button that
+ * opens it with the steward along; only these sites may ask the steward yes/no questions
+ * about your household (ask_steward in bridge/bridge-actions.js), and only while the
+ * visitor has it open from the Steward page.
  *
- * The first entry is the demo cafe run on your own machine; the second is the hosted
- * demo cafe. Replace both with the sites you want to allow.
+ * origin: the exact origin, with the port, never "*". url: the page the button opens.
+ * about: what the site is, in a sentence. The release judge reads it to decide what that
+ * kind of site needs to know.
+ *
+ * The first entry is the demo café run on your own machine; the second is the hosted
+ * demo café. Replace both with the sites you want to allow.
  */
-export const allowedCallers = [
-  "http://127.0.0.1:8081",
-  "https://saffron-table-demo-87x.pages.dev",
+export const PLACES = [
+  {
+    name: "Saffron Table (on this computer)",
+    origin: "http://127.0.0.1:8081",
+    url: "http://127.0.0.1:8081/",
+    about: "A demo café, run on this computer for testing. It checks its dishes against allergies, diets and an eating-out budget.",
+  },
+  {
+    name: "Saffron Table",
+    origin: "https://saffron-table-demo-87x.pages.dev",
+    url: "https://saffron-table-demo-87x.pages.dev/",
+    about: "A demo café. It checks its dishes against allergies, diets and an eating-out budget.",
+  },
 ];
+
+/** The exact origins that may ask, derived from PLACES. */
+export const allowedCallers = PLACES.map(place => place.origin);
+
+/**
+ * Find a place by its origin.
+ *
+ * :param origin: An origin, such as "https://saffron-table-demo-87x.pages.dev".
+ * :return: The place, or undefined.
+ */
+export function placeByOrigin(origin) {
+  return PLACES.find(place => place.origin === origin);
+}
 
 /**
  * Where people can get the source to host their own steward.
@@ -21,8 +49,20 @@ export const allowedCallers = [
  */
 export const SOURCE_REPO_URL = "https://github.com/bangerzai/steward";
 
-/** At most this many answered asks per calling site, per kind of question, per day. */
-export const ASKS_PER_DAY = 5;
+/** The most questions one ask may hold. */
+export const QUESTIONS_PER_ASK = 20;
+
+/**
+ * The most different questions one site may have answered per topic per day. Asking the
+ * same question again the same day does not count again.
+ */
+export const QUESTIONS_PER_DAY = 20;
+
+/**
+ * The most asks one site may make per day, answered or not. It is checked before anything
+ * that costs, so a site cannot run up calls on the visitor's own AI model.
+ */
+export const ASKS_PER_DAY = 30;
 
 /**
  * The other sites the steward may ask. The network file (steward.hocon) names the same
@@ -142,7 +182,7 @@ export const PEERS = [
 /** The words of the "delete everything" dialog, shared by the page and the assistant. */
 export const DELETE_WORDS = {
   title: "Delete everything?",
-  sentence: "This deletes your household, your ledger and the record of answers given to other sites, from this browser. It can't be undone. Export first if you want a copy.",
+  sentence: "This deletes your household, what your steward may tell other sites, your ledger and the record of answers given to other sites, from this browser. It can't be undone. Export first if you want a copy.",
   confirm: "Delete everything",
   decline: "Keep everything",
 };

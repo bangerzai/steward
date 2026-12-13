@@ -25,13 +25,11 @@
     "mock": false,
     "byok_router": "https://api.otari.ai/api/v1"
   },
-  "allowed_peers": [
-    "https://steward-home.pages.dev"
-  ],
+  "allowed_peers": [],
   "peer_policy": {
     "mode": "closed",
     "deny_origins": [],
-    "note": "Calls only the partner sites in allowed_peers (the visitor's Steward), after the visitor agrees, plus page-local actions."
+    "note": "Calls no partner sites, only page-local actions. The page asks the visitor's Steward itself, code to code, when the visitor opened this café from their Steward page."
   },
   "agent_mcp": {
     "protocol": "nsdeploy-agent-mcp/v1",
@@ -76,7 +74,6 @@
     "agentTools": [
       "get_menu",
       "filter_dishes",
-      "note_steward_answer",
       "add_to_cart",
       "set_cart_quantities",
       "place_demo_order"

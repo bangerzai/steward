@@ -240,10 +240,25 @@ body > dialog button { margin-right: 8px; }
 .receipt-empty { text-align: center; color: #555; padding: 14px 0; margin: 0; }
 .receipt-foot { text-align: center; color: #555; border-top: 1px dashed #777; padding-top: 10px; margin: 6px 0 0; }
 
-.answering-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 24px; }
-.answering-grid h4 { margin-bottom: 8px; }
-.caller-list, .ask-list { list-style: none; padding: 0; margin: 0 0 10px; }
-.caller-list li, .ask-list li { background: var(--sheet); border: 1px solid var(--rule); border-radius: 3px; padding: 8px 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
+/* ---------- what the steward may tell other sites ---------- */
+.sharing-form { background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; padding: 20px; max-width: 640px; }
+.sharing-form fieldset { border: 0; margin: 0 0 16px; padding: 0; min-width: 0; }
+.sharing-form legend { font-family: var(--display); font-size: 1.2rem; font-weight: 600; margin-bottom: 10px; padding: 0; }
+.switch { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 6px 0; }
+.switch input { width: 1.25em; height: 1.25em; margin: 0.2em 0 0; flex: none; accent-color: var(--ink); }
+.note-field textarea { width: 100%; font: inherit; padding: 8px 10px; border: 1px solid var(--ink-soft); border-radius: 4px; background: #fff; color: var(--ink); resize: vertical; }
+.note-field .small-note { margin-top: 6px; }
+.sharing-how { max-width: 68ch; margin-top: 16px; color: var(--ink-soft); }
+
+/* ---------- places the steward goes with you ---------- */
+.with-you { font-weight: 600; background: var(--saffron-pale); border-left: 4px solid var(--saffron); padding: 8px 12px; max-width: 68ch; }
+.places-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 24px; }
+.places-grid h4 { margin-bottom: 8px; }
+.place-list, .ask-list { list-style: none; padding: 0; margin: 0 0 10px; }
+.place { background: var(--sheet); border: 1px solid var(--rule); border-top: 4px solid var(--saffron); border-radius: 3px; padding: 14px 16px; margin-bottom: 12px; }
+.place-about { margin: 6px 0 4px; }
+.place-host { color: var(--ink-soft); margin-bottom: 10px; overflow-wrap: anywhere; }
+.ask-list li { background: var(--sheet); border: 1px solid var(--rule); border-radius: 3px; padding: 8px 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
 .ask-list span { display: block; font-size: 0.93rem; }
 
 /* ---------- fork ---------- */
@@ -265,18 +280,6 @@ body > dialog button { margin-right: 8px; }
 .toast span { flex: 1 1 14em; }
 .toast .button-quiet { margin: 0; min-height: 36px; padding: 4px 12px; }
 .toast-close { background: transparent; color: #fff; border: 1px solid #fff; border-radius: 4px; padding: 4px 10px; min-height: 36px; }
-
-/* ---------- ask window (bridge/ask-window.js) ---------- */
-.ask-window { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px; background: var(--paper); }
-.ask-card { max-width: 520px; width: 100%; background: var(--sheet); border: 1px solid var(--rule); border-top: 6px solid var(--saffron); border-radius: 4px; padding: 22px 24px; }
-.ask-brand { font-family: var(--display); font-weight: 700; font-size: 1.1rem; margin-bottom: 12px; }
-.ask-card h1 { font-size: 1.5rem; margin-bottom: 12px; }
-.ask-question { font-size: 1.05rem; }
-.ask-answer { font-family: var(--display); font-size: 1.6rem; font-weight: 700; margin: 10px 0; }
-.ask-basis { color: var(--ink-soft); font-size: 0.95rem; }
-.ask-buttons { display: flex; flex-wrap: wrap; margin-top: 16px; }
-.ask-done { font-weight: 600; }
-.ask-refusal { color: var(--danger); font-weight: 600; }
 
 @media (max-width: 760px) {
   body { font-size: 16px; }

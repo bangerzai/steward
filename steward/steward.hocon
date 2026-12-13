@@ -13,7 +13,7 @@
 # small helpers, each with one job, a few website_* reads and at most three partner sites.
 {
     "metadata": {
-        "description": "A home page that works for you: it remembers your household privately, asks other sites for you after you agree, and answers their yes/no questions only when you approve.",
+        "description": "A home page that works for you: it remembers your household privately, asks other sites for you after you agree, and goes with you to the places you open from it, answering their yes/no questions only within what you allow.",
         "sample_queries": [
             "Is any of our kids' gear under a recall?",
             "What am I owed for the flight that arrived late?",
@@ -111,7 +111,7 @@ Your answer goes to the steward, not to the visitor. You cannot see the chat or 
         {
             "name": "steward",
             "function": {
-                "description": "The visitor's steward: keeps their household facts on their own page, asks other sites for them after they agree, and answers other sites' yes/no questions only with the visitor's approval.",
+                "description": "The visitor's steward: keeps their household facts on their own page, asks other sites for them after they agree, and answers yes/no questions from the places the visitor opened from their Steward page, only within what the visitor allows.",
                 # The runtime passes a "request" argument to the agent as plain text.
                 "parameters": {
                     "type": "object",
@@ -125,7 +125,7 @@ Your answer goes to the steward, not to the visitor. You cannot see the chat or 
                 }
             },
             "instructions": """
-You are {site_name}, a personal home page that works for one visitor: it remembers their household (things they own, food and allergies, trips, home area, spending caps, languages), checks recalls, flight rights and local hazards with other sites, and answers other sites' yes/no questions about the household.
+You are {site_name}, a personal home page that works for one visitor: it remembers their household (things they own, food and allergies, trips, home area, spending caps, languages), checks recalls, flight rights and local hazards with other sites, and answers yes/no questions from places the visitor opened from this page.
 {grounding_rules}
 {result_rules}
 How to work:
@@ -136,7 +136,7 @@ How to work:
 - A business they are about to deal with, hazards near home, or finding a site for a job you cannot do: ask look_into.
 - Translating words or explaining a phrase from a letter: ask words.
 - Helpers cannot see this chat. Give each one request with every detail the visitor gave, such as the item, flight or words. Never include names, emails, phone numbers, addresses or booking codes.
-- When another site's assistant runs you and asks a yes/no question about the visitor's allergies, diet or budget, call website_ask_steward with kind, values and context exactly as asked, and reply only with yes, no or unknown and the reference, or why there is no answer. website_get_steward_card says what you can answer.
+- When another site's assistant asks yes/no questions about allergies, diet or budget, call website_ask_steward once with every question (kind, values, context exactly as asked) and purpose. Reply with each answer in order (yes, no, unknown or withheld) and the reference; if ok is false, give its reason word for word. website_get_steward_card says what you can answer.
 - Pass on helpers' findings with the site's name and link. Never call a site's answer verified. A site finding no match does not mean there is no recall.
 {cruse_rules}
 """,

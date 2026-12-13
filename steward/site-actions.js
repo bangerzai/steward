@@ -142,7 +142,7 @@ class SiteActions {
       },
       {
         name: "delete_everything",
-        description: "Delete every household entry, the ledger and the answer counts from this browser. Call it only when the visitor asks to delete everything. The browser asks the visitor to confirm. Returns what was deleted.",
+        description: "Delete every household entry, the sharing settings, the ledger and the answer counts from this browser. Call it only when the visitor asks to delete everything. The browser asks the visitor to confirm. Returns what was deleted.",
         effect: "irreversible",
         inputSchema: empty,
         execute: () => SiteActions.deleteEverything(),
@@ -175,7 +175,9 @@ class SiteActions {
   static deleteCheck() {
     const entries = Steward.vault.all().length;
     const ledgerLines = Steward.ledger.all().length;
-    if (!entries && !ledgerLines) {
+    const sharing = Steward.sharing.read();
+    const sharingSet = Object.values(sharing.topics).some(Boolean) || Boolean(sharing.note);
+    if (!entries && !ledgerLines && !sharingSet) {
       return { ok: false, reason: "There is nothing to delete: the household and the ledger are empty." };
     }
     return { ok: true, entries, ledgerLines };
@@ -194,6 +196,7 @@ class SiteActions {
     Steward.vault.clear();
     Steward.ledger.clear();
     Steward.limits.clear();
+    Steward.sharing.clear();
     return { ok: true, deletedEntries: check.entries, deletedLedgerLines: check.ledgerLines };
   }
 }

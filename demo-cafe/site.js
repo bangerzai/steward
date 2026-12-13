@@ -15,7 +15,7 @@ export class AssistantMount {
   /**
    * The first chat message once the visitor has a key: what the assistant can do here.
    */
-  static GREETING = "Ask me about our dishes, allergens and prices, or what to have. If you have allergies, a diet or a budget, I ask your Steward a yes-or-no question instead of asking you, and you choose whether to share the answer. I can also fill your order and place it once you confirm.";
+  static GREETING = "Ask me about our dishes, allergens and prices, or what to have. If you have allergies, a diet or a budget, I check our dishes with your Steward instead of asking you, when you opened this café from your Steward page. I can also fill your order and place it once you confirm.";
 
   /**
    * The confirmation dialog's words for each irreversible action. Each button is named
@@ -129,8 +129,8 @@ export class AssistantMount {
   }
 
   /**
-   * Ask the visitor, with the runtime's consent card, whether to contact a partner site,
-   * such as their Steward. Focus the card while it waits, then put focus back in the chat.
+   * Ask the visitor, with the runtime's consent card, whether to contact a partner site.
+   * The café lists no partner today; the hook stays for when it does. Focus the card while it waits, then put focus back in the chat.
    *
    * :param info: What the card shows, such as the partner's label and host and the request.
    * :return: The card's answer, unchanged: "allow", "always" or "decline".

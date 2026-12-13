@@ -1,14 +1,16 @@
 # Saffron Table, a fictional demo café
 
 Saffron Table is not a real café. This small site exists to show one idea: a business
-asks the visitor's own agent, their **Steward**, a yes or no question instead of
-collecting the visitor's data. When a visitor asks for recommendations, or mentions
-allergies, a diet or a budget, the café's assistant never asks them to type those in.
-It asks their Steward something like "does any of milk, eggs or gluten conflict?". The
-Steward shows the visitor the question and its answer in the Steward's own window, and
-the visitor chooses to share the answer or not. The café only ever gets yes, no or
-unknown.
-
+asks the visitor's own agent, their **Steward**, yes or no questions instead of collecting
+the visitor's data. When a visitor asks for recommendations, or mentions allergies, a diet
+or a budget, the café never asks them to type those in. It asks their Steward questions
+such as "does any of gluten or eggs conflict?" about each dish. If the visitor opened the
+café from their Steward page, their Steward answers at once, within what the visitor
+allowed there, with no pop-ups and no clicks. The café only ever gets yes, no, unknown or
+"withheld" (the Steward chose not to answer). Opened any other way, the café is told the
+Steward isn't with the visitor, and says how to fix that. Tested in Chromium browsers
+(Edge, Chrome). The old flow, where the Steward opened its own pop-up window and the
+visitor pressed "Share this answer", is gone.
 The page has a menu of 11 dishes (prices in GBP, the 14 major EU allergens, and the
 diet labels vegetarian, vegan, halal and gluten-free), a cart and a demo order with a
 confirmation dialog. Orders stay in page memory; nothing is paid or cooked. It was made
@@ -26,15 +28,17 @@ You need Node 20 or newer and the `agentify-website` skill folder from the
 node SKILL_DIR/scripts/serve_site.mjs demo-cafe --port 8081 --open-as 127.0.0.1
 ```
 
-Open http://127.0.0.1:8081/. This copy is wired to the hosted Steward at
-https://steward-home.pages.dev (network URL `https://steward-home.pages.dev/steward`),
-which answers a café at `http://127.0.0.1:8081` or at
-`https://saffron-table-demo-87x.pages.dev`. To use a Steward on your own machine instead,
-follow "Hosting: what to change" below with its local address, and serve the two sites on
-different host names: on `localhost` and `127.0.0.1` the runtime keeps saved keys in a
-cookie for the host name on every port, so on a shared host name the other site would get
-that cookie.
-
+Open the café from a Steward page so the Steward goes along. This copy is wired to the
+hosted Steward at https://steward-home.pages.dev, which goes with a café at
+`http://127.0.0.1:8081` (its "Saffron Table (on this computer)" button shows when that
+Steward page is itself on localhost) or at `https://saffron-table-demo-87x.pages.dev`.
+To try both on your own machine, serve Steward with
+`node SKILL_DIR/scripts/serve_site.mjs steward --port 8080 --open-as localhost`, open
+http://localhost:8080/ and use its button. Serve the two sites on different host names: on
+`localhost` and `127.0.0.1` the runtime keeps saved keys in a cookie for the host name on
+every port, so on a shared host name the other site would get that cookie. For the
+scripted browser check, `node tools/local-pair.mjs` (from the repository root) serves both
+as http://steward.localhost:8080 and http://cafe.localhost:8081.
 To try the assistant, open **AI model settings**, add your own key (the default is hosted
 Otari, `https://api.otari.ai/api/v1`, with `alibaba/qwen3.8-flash`) and select **Save and
 start**. Use a key with a low spending limit. Afterwards select **Delete setup** under
@@ -63,8 +67,7 @@ Network `saffron_table`, one front agent `saffron_table_assistant`. Network URL:
 | Action | Effect | What it does |
 | --- | --- | --- |
 | `get_menu` | read | Menu, page facts with links, cart with its version, latest demo order, the Steward answers kept in this tab |
-| `filter_dishes` | read | Filters the menu in code (`concerns`, `exclude_allergens`, `diet`, `max_price`) and writes the next Steward question |
-| `note_steward_answer` | write | Keeps one yes/no/unknown answer on the page, shown under "What your Steward shared with us" (the visitor can forget them) |
+| `filter_dishes` | read | Filters the menu in code (`concerns`, `exclude_allergens`, `diet`, `max_price`). With `concerns`, it asks the visitor's Steward itself and marks each dish |
 | `add_to_cart` | write | Adds a quantity of one dish |
 | `set_cart_quantities` | write | Sets exact quantities; 0 removes |
 | `place_demo_order` | irreversible | Places the demo order (name, eat in or takeaway, cart version) after the visitor confirms in a dialog |
@@ -72,106 +75,74 @@ Network `saffron_table`, one front agent `saffron_table_assistant`. Network URL:
 Each wraps a method on `App.page` in `script.js`, which the page's own buttons and form
 use too.
 
-## Linked site: the visitor's Steward
+## Asking the visitor's Steward
 
-The front agent's partner tool is `http://localhost:8080/steward`, which the model sees
-as the tool **`steward`**, labelled **Your Steward** on the consent card. Steward's bridge
-shares the write `ask_steward` with this origin; it opens Steward's own window, where
-the visitor sees the question and the computed answer and chooses **Share this answer**
-or **Don't share**. The chat gets back only the answer and a reference.
+The café has no partner tool and no consent card for the Steward: the page's own code asks
+it (`steward-link.js`), so answers go from the Steward to this code and no model retypes a
+yes or no. `StewardLink.ask` loads the Steward's bridge page
+(`https://steward-home.pages.dev/bridge/action-bridge.html`) in a hidden frame with the
+runtime's own `ActionBridgeClient` (connect, request "execute", dispose) and calls
+`ask_steward` with up to 20 questions and a short purpose. The Steward is contacted only
+when the visitor presses "Ask my Steward" or the chat filters with concerns, never on page
+load. Outcomes: answers in order with a reference; not with you; a refusal with its reason;
+unreachable; timed out.
 
-**What a request contains.** The assistant sends exactly the `steward_request` text that
-`filter_dishes` wrote, for example:
+**What a question contains.** Built in code from one dish's menu data only
+(`App.question`): its allergens, the diet labels it has, or "eating out" with its price in
+GBP, and the dish name as context. For example:
 
-```text
-allergen_conflict? values: gluten, eggs, celery, mustard. For: Shakshuka with sourdough, Roast squash soup, Chickpea and spinach curry.
-diet_fit? values: vegetarian, vegan, halal. For: Roast squash soup, Chickpea and spinach curry, Falafel wrap.
-within_budget? values: eating out. amount: 14.50 GBP. For: dishes up to £14.50.
+```json
+{"kind": "allergen_conflict", "values": ["gluten", "eggs"], "context": "Shakshuka with sourdough"}
+{"kind": "diet_fit", "values": ["vegetarian", "vegan", "halal"], "context": "Falafel wrap"}
+{"kind": "within_budget", "values": ["eating out"], "amount": 9.5, "currency": "GBP", "context": "Shakshuka with sourdough"}
 ```
 
-Code keeps each request under 140 characters, at most 12 values, and the context under
-80 characters. Requests never hold names, emails, phone numbers or addresses; the
-assistant is told so, but the runtime does not filter requests, so check them on the card.
+Nothing about the visitor, their cart or their order is sent.
 
-**The question strategy.** The runtime allows one call to the Steward per visitor
-message, so each call has to count, and a small model should never pick values or do set
-logic itself. So the code does it:
-
-- Allergens: one question covers the allergens of the first three dishes still open, in
-  menu order. "No" clears all three at once (and any other dish whose allergens are all in
-  that set). "Yes" means one of them conflicts, so the next question covers two dishes,
-  then one. "Yes" about a single dish rules it out. Groups shrink when a request would be
-  over 140 characters. Dishes with none of the 14 allergens need no question.
-- Diet: the question lists the diet labels the open dishes share. "Yes" clears every dish
-  that has all those labels; "no" rules out every dish whose labels are all in the list.
-  Dishes with no diet label cannot be asked about and stay "not checked".
-- Budget: first the dearest open dish's price ("yes" clears everything at or below it);
-  after a "no", the middle price of what is left.
-- Several concerns go in the order allergens, diet, budget. "Unknown" stops questions of
-  that kind until the visitor forgets the answers; the assistant then says so and asks the
-  visitor what they would like to do. It does the same when the visitor declines the card
-  or chooses not to share.
-- The next visitor message asks the next question. The answers live on the page, so
-  `filter_dishes` uses them on every later call.
-
-**Consent card.** Before anything reaches the Steward, a card names "Your Steward", its
-host and the first 140 characters of the request. **Always allow** skips the card for
-every partner on that host until the page is reloaded. After Allow, Steward's network
-runs in this browser on the visitor's key, with only the actions Steward's bridge shares
-with this site, and costs more than the card's token estimate.
-
+**The chat's filter.** `filter_dishes` with `concerns` is async on the page
+(`App.page.filterWithSteward`): it asks ONE ask with one question per dish still in, per
+concern, that the Steward has not answered yet, dish by dish in menu order, at most 20. It
+keeps the answers on the page under "What your Steward shared with us" (the visitor can
+forget them) and returns each dish as `cleared`, `unknown`, `withheld` or `not checked`;
+dishes the answers rule out go to `left_out` with a reason. A short `steward_note` tells the
+model what happened, including "isn't with them on this visit" and how many questions are
+left for another call. Set logic stays in code: a "no" to an allergen question clears every
+dish whose allergens are all in it, a "yes" to a diet clears dishes with all those labels,
+and a budget "yes" clears every dish at or below that price, so later dishes often need no
+question. "unknown" and "withheld" settle nothing and are not asked again until the
+visitor forgets the answers. Dishes with no diet label cannot be asked about.
 ## Without an AI key: "Check a dish with your Steward"
 
 The "Your Steward" section has a panel (`steward-try.js`) that asks the Steward with no
 model and no key. The visitor picks a dish and Allergies, Diet or Budget; the panel shows
-the exact question, built by `App.question` (the code `filter_dishes` uses) from that
-dish's menu data only: its allergens, the diet labels it has, or "eating out" with its
-price in GBP. Nothing about the visitor, their cart or their order is sent. When a dish
-has no allergens or no diet label, the panel says so and the button stays off.
-
-"Ask my Steward" opens the Steward's bridge page in its own window inside the
-click (so pop-up blockers allow it) and runs `ask_steward` there. The panel does not use
-the runtime's shared window prompt (`setActionWindowPrompt`), which the chat sets and
-which cannot be read back or restored: it opens the window itself and connects with its
-own client (`StewardWindowClient`, a subclass of the runtime's `ActionBridgeClient` that
-only replaces `connect`). The chat and the panel each use their own window and
-connection. A shared answer is kept with `App.page.noteAnswer`, like the assistant's,
-marked `direct` and shown as "Straight from your Steward"; the assistant's action cannot
-set that mark. Declining, a Steward refusal (with its reason), a blocked pop-up, a closed
-window, an unreachable Steward, a timeout and Cancel each get a plain sentence.
+the exact question (`App.question`, as above). When a dish has no allergens or no diet
+label, the panel says so and the button stays off. "Ask my Steward" asks through
+`StewardLink` and shows the outcome right there: the answer and what it means for the dish;
+"Your Steward chose not to answer that"; not with you, with a link to the Steward page; a
+refusal with its reason; could not reach; took too long. No window opens. An answer is kept
+with `App.page.noteAnswer`, marked as asked from the panel.
 
 ## Other sites calling this one
 
 Other agent sites can call `saffron_table`. Its bridge (`bridge/bridge-actions.js`)
 shares two reads with every site (`"*"`): `get_menu` (menu and page facts) and
 `filter_dishes` (without the Steward; it says Steward checks run only on this page). No
-cart, order or Steward answers are shared, and nothing can be written. A calling site's
-visitor would also get a card for the Steward if this network asks it, but Steward shares
-`ask_steward` only with listed origins, so from another site it would refuse.
+cart, order or Steward answers are shared, and nothing can be written.
 
 ## Hosting: what to change
 
 The Steward's address (now `https://steward-home.pages.dev`) appears in these places. To
 point the café at a different Steward, replace it in each, then rebuild and re-check:
 
-1. `saffron_table.hocon`: the partner URL in the front agent's `tools` and the key of
-   `link_labels` (keep the label "Your Steward").
-2. `agent-manifest.json`: the origin in `allowed_peers`.
-3. If the hosted network URL's path is not `/steward`, the tool name changes (it comes
-   from the whole path, such as `my_steward` for `/my/steward`): change the word
-   `steward` in the two "How to work" lines of the `.hocon`, and in
-   `site-actions.js` (descriptions of `filter_dishes` and `note_steward_answer`) and in
-   `script.js` (`stewardAdvice` note text).
-4. `index.html`: the link in `#steward-note`, the Steward's
-   page that the assistant gives visitors.
-5. `_headers`: the Steward origin in `connect-src` and `frame-src`.
-6. `steward-try.js`: `STEWARD_BRIDGE_URL`, the Steward's bridge page that the "Check a dish
-   with your Steward" panel opens (now
-   `https://steward-home.pages.dev/bridge/action-bridge.html`). The panel shows its host.
-7. Steward must list this site's hosted origin among the caller origins of `ask_steward`.
+1. `steward-link.js`: `STEWARD_BRIDGE_URL` (the Steward's bridge page, now
+   `https://steward-home.pages.dev/bridge/action-bridge.html`; the panel shows its host)
+   and `STEWARD_HOME_URL` (the Steward page the panel links to).
+2. `index.html`: the link in `#steward-note`.
+3. `_headers`: the Steward origin in `connect-src` and `frame-src`.
+4. Steward must list this site's hosted origin in its `PLACES` (`steward.config.js`), so
+   its button opens this site and `ask_steward` accepts it.
 
-Then run the build without `--check`, the tests, and
-`check_partner.mjs <hosted Steward network URL> --origin <this site's hosted origin>`.
+Then run the build without `--check` and the tests.
 
 `_headers` (Cloudflare Pages / Netlify) sends `Access-Control-Allow-Origin: *` on the
 public network files, the sandbox worker's CSP, and a page CSP that allows the Steward
@@ -181,11 +152,12 @@ with no console errors, and the Steward's bridge loads in a hidden frame.
 ## Files
 
 - `index.html`, `styles.css`, `favicon.svg`: the page, with the assistant section.
-- `script.js`: menu data, filtering, the Steward question strategy, cart and demo
+- `script.js`: menu data, filtering, the Steward questions and answers, cart and demo
   order, as `App`, with the page object at `App.page`.
 - `site-actions.js`: the actions above. `site.js`: boots the assistant and its
   confirmation dialog.
-- `steward-try.js`: the "Check a dish with your Steward" panel.
+- `steward-try.js`: the "Check a dish with your Steward" panel. `steward-link.js`: asks the
+  visitor's Steward.
 - `saffron_table.hocon`: the network's source. `saffron_table.network.json`,
   `agent-mcp.json`, `.well-known/`, `bridge/action-bridge.html` and
   `bridge/agent-manifest.json` are generated by the build; do not edit them.
@@ -198,17 +170,12 @@ with no console errors, and the Steward's bridge loads in a hidden frame.
 ## Limits
 
 - Static hosting only, with the skill's patched copy of nsdeploy's runtime.
-- `write` actions (cart changes, noting a Steward answer) run without a dialog, which the
-  spec does not allow; a model that follows text in a partner's answer could change the
-  cart or note an answer without asking. The noted answer comes from the model's reading
-  of the Steward's reply, so a model could note the wrong one; the page shows every noted
-  answer so the visitor can check and forget them.
-- At most 4 partner calls per message and 1 per partner, so one Steward question per
-  visitor message.
-- A partner that accepts the connection but never answers leaves the chat waiting until
-  the page is reloaded.
-- The consent card shows the partner's host without its scheme, and only the first 140
-  characters of a request.
+- `write` actions (cart changes) run without a dialog, which the spec does not allow; a
+  model that follows text in a tool result could change the cart without asking.
+- The Steward answers only when the visitor opened the café from their Steward page and
+  that page is still open. A browser that freezes the Steward tab in the background can
+  leave an ask unanswered; the café then says the Steward isn't with the visitor.
+- At most 20 questions per ask; the chat calls the filter again for the rest.
 - The LLM provider must allow CORS. The network file, instructions included, is public.
 - Real payment, order storage and tracking are not implemented.
 

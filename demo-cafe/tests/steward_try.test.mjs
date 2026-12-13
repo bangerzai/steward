@@ -1,10 +1,12 @@
-// Checks the "Try it without an AI key" panel (steward-try.js).
+// Checks the "Check a dish with your Steward" panel (steward-try.js) and the café's link
+// to the Steward (steward-link.js).
 // Run: node --test "demo-cafe/tests/*.test.mjs"   (Quote the glob.)
-// No Steward is contacted: window.open and the Steward's bridge are stand-ins.
+// No Steward is contacted: the Steward's bridge client is a stand-in.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { StubDocument } from "./stub_document.mjs";
+import { StubElement } from "./stub_element.mjs";
 
 const BASE = "http://127.0.0.1:8081";
 const BRIDGE = "https://steward-home.pages.dev/bridge/action-bridge.html";
@@ -19,67 +21,58 @@ for (const [topic, checked] of [["allergens", true], ["diet", false], ["budget",
 }
 
 /**
- * A stand-in for the browser window: records window.open calls and message listeners.
+ * A stand-in for the browser window: records any window.open call, which must never happen.
  */
-class FakeWindow {
-  constructor() {
-    this.opened = [];
-    this.result = { closed: false, close() { this.closed = true; } };
-    this.listeners = new Set();
-  }
-
+globalThis.window = {
+  opened: [],
   open(...args) {
     this.opened.push(args);
-    return this.result;
-  }
+    return null;
+  },
+  addEventListener() {},
+  removeEventListener() {},
+};
 
-  addEventListener(name, handler) {
-    if (name === "message") {
-      this.listeners.add(handler);
-    }
-  }
-
-  removeEventListener(name, handler) {
-    this.listeners.delete(handler);
-  }
-
-  post(event) {
-    for (const handler of [...this.listeners]) {
-      handler(event);
-    }
-  }
-}
-
-globalThis.window = new FakeWindow();
 const { App } = await import("../script.js");
-const { StewardTry, StewardWindowClient, STEWARD_BRIDGE_URL } = await import("../steward-try.js");
+const { StewardTry } = await import("../steward-try.js");
+const { StewardLink, STEWARD_BRIDGE_URL, STEWARD_HOME_URL } = await import("../steward-link.js");
 const panel = StewardTry.panel;
 const askButton = document.getElementById("try-ask");
-const cancelButton = document.getElementById("try-cancel");
 const status = document.getElementById("try-status");
 const dish = document.getElementById("try-dish");
 
 /**
- * A stand-in for the client to the Steward's window. It records what is sent.
+ * :return: The status line's text, with any link's text.
+ */
+function statusText() {
+  return status.children.map((node) => (node instanceof StubElement ? node.textContent : String(node))).join("");
+}
+
+/**
+ * A stand-in for the runtime's bridge client. It records what is sent.
  */
 class FakeClient {
-  constructor(reply, { hold = false } = {}) {
+  constructor(reply, { failConnect = null, hold = false } = {}) {
     this.reply = reply;
-    this.sent = [];
-    this.disposed = false;
-    this.closedByVisitor = false;
-    this.unreachable = false;
+    this.failConnect = failConnect;
     this.hold = hold;
+    this.sent = [];
+    this.connected = 0;
+    this.disposed = false;
   }
 
-  connect() {
-    if (!this.hold) {
-      return Promise.resolve();
+  connect(...args) {
+    this.connected += 1;
+    this.connectArgs = args;
+    if (this.failConnect) {
+      return Promise.reject(this.failConnect);
     }
-    // Waits, as while the visitor reads the Steward's window, until dispose().
-    return new Promise((resolve, reject) => {
-      this.rejectWait = reject;
-    });
+    if (this.hold) {
+      return new Promise((resolve) => {
+        this.release = resolve;
+      });
+    }
+    return Promise.resolve();
   }
 
   async request(type, payload) {
@@ -92,7 +85,6 @@ class FakeClient {
 
   dispose() {
     this.disposed = true;
-    this.rejectWait?.(new Error("Action bridge closed."));
   }
 }
 
@@ -108,39 +100,38 @@ function choose(dishId, topic) {
 }
 
 /**
- * Click the ask button with a client that gives reply, and wait for the outcome.
+ * Press Ask my Steward with a client that gives reply, through the real StewardLink.
  */
-async function ask(reply) {
-  const client = new FakeClient(reply);
-  let made = 0;
-  panel.createClient = (url, popup) => {
-    made += 1;
-    assert.equal(url, BRIDGE);
-    assert.equal(popup, window.result);
+async function ask(reply, options) {
+  const client = new FakeClient(reply, options);
+  const urls = [];
+  panel.ask = (questions, purpose) => StewardLink.ask(questions, purpose, (url) => {
+    urls.push(url);
     return client;
-  };
-  window.opened = [];
-  const running = panel.onAsk();
-  // The window opens inside the click, before anything waits.
-  assert.equal(window.opened.length, 1);
-  const outcome = await running;
-  return { outcome: outcome, client: client, made: made };
+  });
+  const outcome = await panel.onAsk();
+  return { outcome: outcome, client: client, urls: urls };
 }
 
 test.beforeEach(() => {
   App.page.forgetAnswers();
-  window.result = { closed: false, close() { this.closed = true; } };
-  status.textContent = "";
+  window.opened = [];
+  status.replaceChildren();
 });
 
-test("the Steward's address comes from one constant", () => {
+test("the Steward's addresses come from one place", () => {
   assert.equal(STEWARD_BRIDGE_URL, BRIDGE);
+  assert.equal(STEWARD_HOME_URL, "https://steward-home.pages.dev/");
   assert.equal(document.getElementById("try-host").textContent, "steward-home.pages.dev");
 });
 
-test("the panel lists every dish and starts on the first with allergies", () => {
+test("the panel lists every dish and starts on the first with allergies; it speaks of no window", async () => {
   assert.deepEqual(dish.children.map((option) => option.value), App.MENU.map((item) => item.id));
   assert.equal(dish.children[0].textContent, "Shakshuka with sourdough (£9.50)");
+  const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  assert.ok(!html.includes("try-cancel"));
+  assert.doesNotMatch(html, /window|pop-up|popup|opener|bridge|relay|\bframe\b/i);
+  assert.match(html, /Open this café from <a href="https:\/\/steward-home\.pages\.dev\/">your Steward<\/a> and it answers for you\./);
 });
 
 test("an allergy question holds the dish's allergens and its name", () => {
@@ -173,7 +164,7 @@ test("a budget question holds eating out, the price in pounds and GBP", () => {
   assert.deepEqual(composed.args, {
     kind: "within_budget",
     values: ["eating out"],
-    context: "dishes up to £9.50",
+    context: "Shakshuka with sourdough",
     amount: 9.5,
     currency: "GBP",
   });
@@ -191,9 +182,12 @@ test("a dish with no diet label cannot be asked about its diet", () => {
   assert.equal(askButton.disabled, true);
   assert.equal(document.getElementById("try-question").textContent, composed.message);
   assert.equal(document.getElementById("try-sent").hidden, true);
-  window.opened = [];
-  panel.onAsk();
-  assert.equal(window.opened.length, 0);
+  let asked = 0;
+  panel.ask = async () => {
+    asked += 1;
+  };
+  assert.deepEqual(panel.onAsk(), { type: "nothing" });
+  assert.equal(asked, 0);
 });
 
 test("a dish with no allergens cannot be asked about allergies", () => {
@@ -210,11 +204,15 @@ test("a dish with no allergens cannot be asked about allergies", () => {
   }
 });
 
-test("only the dish facts are sent, never the visitor's name or cart", async () => {
+test("asking loads the Steward in the hidden frame, opens no window, and sends only the dish facts", async () => {
   App.page.addItem("kedgeree", 2);
   document.getElementById("customer-name").value = "Ada Visitor";
   choose("kedgeree", "allergens");
-  const { client } = await ask({ ok: true, kind: "allergen_conflict", answer: "no", reference: "STW-1" });
+  const { client, urls } = await ask({ ok: true, reference: "STW-1", answers: [{ answer: "no" }] });
+  assert.deepEqual(urls, [BRIDGE]);
+  // connect() with no argument is the runtime's hidden frame, never its pop-up.
+  assert.deepEqual(client.connectArgs, []);
+  assert.deepEqual(window.opened, []);
   assert.equal(client.sent.length, 1);
   const { type, payload } = client.sent[0];
   assert.equal(type, "execute");
@@ -222,9 +220,8 @@ test("only the dish facts are sent, never the visitor's name or cart", async () 
   assert.equal(payload.name, "ask_steward");
   assert.deepEqual(payload.slyData, {});
   assert.deepEqual(payload.args, {
-    kind: "allergen_conflict",
-    values: ["eggs", "fish", "milk"],
-    context: "Smoked haddock kedgeree",
+    purpose: StewardTry.PURPOSE,
+    questions: [{ kind: "allergen_conflict", values: ["eggs", "fish", "milk"], context: "Smoked haddock kedgeree" }],
   });
   const text = JSON.stringify(payload);
   assert.ok(!/Ada|cart|quantity|1300/i.test(text));
@@ -233,27 +230,20 @@ test("only the dish facts are sent, never the visitor's name or cart", async () 
   document.getElementById("customer-name").value = "";
 });
 
-test("a shared yes is kept, labelled as straight from the Steward, and used by the filter", async () => {
+test("a yes shows inline, is kept, labelled as asked from the panel, and used by the filter", async () => {
   choose("shakshuka", "allergens");
-  const { outcome } = await ask({ ok: true, kind: "allergen_conflict", answer: "yes", reference: "STW-ABC" });
+  const { outcome } = await ask({ ok: true, reference: "STW-ABC", answers: [{ answer: "yes" }] });
   assert.deepEqual(outcome, { type: "answer", answer: "yes", reference: "STW-ABC" });
   assert.equal(App.page.answers.length, 1);
-  assert.equal(App.page.answers[0].direct, true);
+  assert.equal(App.page.answers[0].via, "panel");
   assert.deepEqual(App.page.answers[0].values, ["gluten", "eggs"]);
   const shown = document.getElementById("steward-answers").children[0].textContent;
   assert.match(shown, /Your Steward said yes \(reference STW-ABC\)/);
-  assert.match(shown, /You checked this dish yourself\./);
-  assert.match(status.textContent, /^Your Steward answered yes \(reference STW-ABC\)\. Shakshuka with sourdough contains something someone in your household is allergic to\. We added it to the answers above\.$/);
+  assert.match(shown, /You asked this yourself\./);
+  assert.equal(statusText(), "Your Steward answered yes (reference STW-ABC). Shakshuka with sourdough contains something someone in your household is allergic to. We added it to the answers above.");
   const filtered = App.filterDishes({ concerns: ["allergens"] }, App.page.answers);
   assert.ok(filtered.left_out.some((entry) => entry.id === "shakshuka"));
   assert.equal(askButton.disabled, false);
-  assert.equal(cancelButton.hidden, true);
-});
-
-test("an answer the assistant notes is never marked as straight from the Steward", () => {
-  const request = App.question("diet_fit", [App.findItem("shakshuka")]).request;
-  App.page.noteAnswer(request, "yes", "STW-2");
-  assert.equal(Object.hasOwn(App.page.answers[0], "direct"), false);
 });
 
 test("each answer gets a plain sentence", () => {
@@ -272,134 +262,80 @@ test("each answer gets a plain sentence", () => {
   }
 });
 
-test("choosing Don't share keeps nothing", async () => {
+test("a withheld answer says the Steward chose not to answer, and is noted", async () => {
   choose("shakshuka", "diet");
-  const { outcome } = await ask({ ok: false, reason: "The visitor chose not to share this answer." });
-  assert.deepEqual(outcome, { type: "declined" });
+  const { outcome } = await ask({ ok: true, reference: "STW-W", answers: [{ answer: "withheld", note: "The visitor's steward chose not to answer this." }] });
+  assert.deepEqual(outcome, { type: "answer", answer: "withheld", reference: "STW-W" });
+  assert.equal(statusText(), "Your Steward chose not to answer that. We noted it in the answers above.");
+  assert.equal(App.page.answers[0].answer, "withheld");
+  assert.match(document.getElementById("steward-answers").children[0].textContent, /Your Steward chose not to answer \(reference STW-W\)/);
+  // A withheld answer settles nothing about the dish.
+  assert.equal(App.statusFor(App.findItem("shakshuka"), "diet_fit", App.page.answers), "open");
+});
+
+test("when the Steward isn't with the visitor, the panel says how to bring it, with a link", async () => {
+  choose("shakshuka", "allergens");
+  const { outcome } = await ask({ ok: false, reason_code: "not_with_you", reason: "Your steward isn't with you on this visit." });
+  assert.deepEqual(outcome, { type: "not_with_you" });
   assert.equal(App.page.answers.length, 0);
-  assert.equal(status.textContent, "You didn't share the answer, so we know nothing more and kept nothing.");
+  assert.equal(statusText(), "Your Steward isn't with you on this visit, so we couldn't ask it. Go to your Steward page and open Saffron Table from there. Then your Steward answers for you. Your Steward page");
+  const link = status.children.find((node) => node instanceof StubElement);
+  assert.equal(link.href, STEWARD_HOME_URL);
+  assert.deepEqual(window.opened, []);
 });
 
 test("a Steward refusal shows its reason", async () => {
   choose("shakshuka", "budget");
-  const reason = "This site has had 5 answers about your spending caps today. The steward answers it again tomorrow.";
-  const { outcome } = await ask({ ok: false, reason: reason });
+  const reason = "This site isn't one of the places the visitor's steward goes with them.";
+  const { outcome } = await ask({ ok: false, reason_code: "not_a_place", reason: reason });
   assert.deepEqual(outcome, { type: "refused", reason: reason });
-  assert.equal(status.textContent, `Your Steward didn't answer: ${reason}`);
+  assert.equal(statusText(), `Your Steward didn't answer: ${reason}`);
   assert.equal(App.page.answers.length, 0);
 });
 
-test("a blocked window asks the visitor to allow pop-ups and contacts nothing", () => {
+test("a Steward that can't be reached, takes too long or answers oddly each get a plain sentence", async () => {
   choose("shakshuka", "allergens");
-  window.result = null;
-  let made = 0;
-  panel.createClient = () => {
-    made += 1;
-  };
-  const outcome = panel.onAsk();
-  assert.deepEqual(outcome, { type: "blocked" });
-  assert.equal(made, 0);
-  assert.equal(status.textContent, "Your browser blocked your Steward's window. Allow pop-ups for this page, then press Ask my Steward again.");
-});
-
-test("errors from the Steward's window each get a plain sentence", async () => {
-  choose("shakshuka", "allergens");
+  const unreachable = await ask(null, { failConnect: new Error("Action bridge unavailable. Check framing policy, callerOrigins and login; no action was sent.") });
+  assert.deepEqual(unreachable.outcome, { type: "unreachable" });
+  assert.equal(unreachable.client.sent.length, 0);
+  assert.equal(unreachable.client.disposed, true);
+  assert.equal(statusText(), "We couldn't reach your Steward, so nothing was asked. Check your connection and try again.");
   const timedOut = new Error("Action response timed out; outcome unknown. Check the site before retrying.");
   assert.deepEqual((await ask(timedOut)).outcome, { type: "timeout" });
-  assert.equal(status.textContent, "Your Steward took too long to answer, so we stopped waiting and kept nothing. Try again.");
-  assert.deepEqual((await ask(new Error("This action requires its own confirmation window."))).outcome, { type: "failed" });
-  assert.match(status.textContent, /^Something went wrong while asking your Steward/);
-  assert.deepEqual((await ask({ ok: true, kind: "diet_fit", answer: "yes" })).outcome, { type: "failed" });
-  const closed = new FakeClient(null);
-  closed.closedByVisitor = true;
-  assert.deepEqual(StewardTry.outcomeFromError(new Error("Action bridge closed."), closed, false), { type: "closed" });
-  assert.equal(StewardTry.outcomeMessage({ type: "closed" }), "Your Steward's window closed before you shared an answer, so nothing was shared. Press Ask my Steward to try again.");
-  const unreachable = new FakeClient(null);
-  unreachable.unreachable = true;
-  assert.deepEqual(StewardTry.outcomeFromError(new Error("x"), unreachable, false), { type: "unreachable" });
-  assert.equal(StewardTry.outcomeMessage({ type: "unreachable" }), "We couldn't reach your Steward, so nothing was asked. Check your connection and try again.");
+  assert.equal(statusText(), "Your Steward took too long to answer, so we stopped waiting and kept nothing. Try again.");
+  assert.deepEqual((await ask(new Error("Unknown action."))).outcome, { type: "failed" });
+  assert.match(statusText(), /^Something went wrong while asking your Steward/);
+  // The wrong number of answers, or an answer that isn't one of the four, is not used.
+  assert.deepEqual((await ask({ ok: true, reference: "R", answers: [] })).outcome, { type: "failed" });
+  assert.deepEqual((await ask({ ok: true, reference: "R", answers: [{ answer: "peanuts" }] })).outcome, { type: "failed" });
   assert.equal(App.page.answers.length, 0);
 });
 
-test("while an ask runs the button is off, a second ask is refused, and Cancel stops it", async () => {
+test("while an ask runs the button is off and a second ask is refused", async () => {
   choose("shakshuka", "allergens");
-  const client = new FakeClient(null, { hold: true });
-  panel.createClient = () => client;
+  let finish = null;
+  panel.ask = () => new Promise((resolve) => {
+    finish = resolve;
+  });
   const running = panel.onAsk();
   assert.equal(askButton.disabled, true);
-  assert.equal(cancelButton.hidden, false);
-  assert.match(status.textContent, /^Your Steward's window is open\./);
-  window.opened = [];
+  assert.equal(statusText(), "Asking your Steward…");
   assert.deepEqual(panel.onAsk(), { type: "busy" });
-  assert.equal(window.opened.length, 0);
-  assert.equal(status.textContent, "We're already waiting for your Steward. Answer in its window, or press Cancel.");
-  cancelButton.dispatch("click");
-  assert.deepEqual(await running, { type: "cancelled" });
-  assert.equal(client.disposed, true);
+  assert.equal(statusText(), "We're already waiting for your Steward.");
+  finish({ type: "answers", reference: "R2", answers: ["no"] });
+  assert.deepEqual(await running, { type: "answer", answer: "no", reference: "R2" });
   assert.equal(askButton.disabled, false);
-  assert.equal(cancelButton.hidden, true);
-  assert.equal(status.textContent, "Cancelled. We closed your Steward's window and nothing was shared.");
-  assert.equal(App.page.answers.length, 0);
 });
 
-test("the button's click opens the window with the Steward's address", async () => {
+test("the button's click asks the Steward", async () => {
   choose("shakshuka", "allergens");
-  panel.createClient = () => new FakeClient({ ok: false, reason: "The visitor chose not to share this answer." });
-  window.opened = [];
-  askButton.dispatch("click");
-  assert.deepEqual(window.opened, [[BRIDGE, "_blank", "popup,width=700,height=650"]]);
-  await new Promise((resolve) => setTimeout(resolve, 0));
-});
-
-test("the window client connects to the Steward's page and asks there", async () => {
-  const popup = {
-    closed: false,
-    close() { this.closed = true; },
-    postMessage(message, origin, ports) {
-      assert.deepEqual(message, { protocol: "nsdeploy-actions-v1", type: "connect" });
-      assert.equal(origin, "https://steward-home.pages.dev");
-      const port = ports[0];
-      port.onmessage = ({ data }) => {
-        port.postMessage({ id: data.id, ok: true, value: { ok: true, kind: data.args.kind, answer: "no", reference: "R1" } });
-      };
-    },
+  const calls = [];
+  panel.ask = async (questions, purpose) => {
+    calls.push({ questions, purpose });
+    return { type: "not_with_you" };
   };
-  const client = new StewardWindowClient(BRIDGE, popup);
-  const connecting = client.connect();
-  // A message from another window or origin is ignored.
-  window.post({ source: {}, origin: "https://steward-home.pages.dev", data: { protocol: "nsdeploy-actions-v1", type: "ready" } });
-  window.post({ source: popup, origin: "https://evil.example", data: { protocol: "nsdeploy-actions-v1", type: "ready" } });
-  window.post({ source: popup, origin: "https://steward-home.pages.dev", data: { protocol: "nsdeploy-actions-v1", type: "ready" } });
-  await connecting;
-  const value = await client.request("execute", { name: "ask_steward", args: { kind: "diet_fit" }, requestId: "t", slyData: {} });
-  assert.deepEqual(value, { ok: true, kind: "diet_fit", answer: "no", reference: "R1" });
-  client.dispose();
-  assert.equal(popup.closed, true);
-  assert.equal(window.listeners.size, 0);
-});
-
-test("the window client notices a closed window and a Steward page that never answers", async () => {
-  const savedCheck = StewardWindowClient.CLOSE_CHECK_MS;
-  const savedHandshake = StewardWindowClient.HANDSHAKE_MS;
-  StewardWindowClient.CLOSE_CHECK_MS = 5;
-  StewardWindowClient.HANDSHAKE_MS = 20;
-  try {
-    const popup = { closed: false, close() { this.closed = true; }, postMessage() {} };
-    const closing = new StewardWindowClient(BRIDGE, popup);
-    const waiting = closing.connect();
-    popup.closed = true;
-    await assert.rejects(waiting);
-    assert.equal(closing.closedByVisitor, true);
-    assert.deepEqual(StewardTry.outcomeFromError(new Error("closed"), closing, false), { type: "closed" });
-
-    const silent = new StewardWindowClient(BRIDGE, { closed: false, close() {}, postMessage() {} });
-    await assert.rejects(silent.connect());
-    assert.equal(silent.unreachable, true);
-    silent.dispose();
-    assert.deepEqual(StewardTry.outcomeFromError(new Error("x"), silent, false), { type: "unreachable" });
-    assert.equal(window.listeners.size, 0);
-  } finally {
-    StewardWindowClient.CLOSE_CHECK_MS = savedCheck;
-    StewardWindowClient.HANDSHAKE_MS = savedHandshake;
-  }
+  askButton.dispatch("click");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(calls.length, 1);
+  assert.deepEqual(window.opened, []);
 });

@@ -20,6 +20,7 @@
         <ul>
           <li><a href="#ask">Ask</a></li>
           <li><a href="#household">Household</a></li>
+          <li><a href="#sharing">Sharing</a></li>
           <li><a href="#check">Check</a></li>
           <li><a href="#ledger">Ledger</a></li>
           <li><a href="#sites">Sites</a></li>
@@ -35,7 +36,7 @@
       <p class="promise-text">Tell it what you own, what you're allergic to and where you've flown. Your steward checks for product recalls and flight compensation with other sites, and shows you every message before it's sent.</p>
       <ul class="promise-points">
         <li>Private by default. Anything marked Keep on this page never leaves it.</li>
-        <li>You approve every message to another site. Each one is saved in your ledger.</li>
+        <li>You approve every message your steward sends to another site. Each one is saved in your ledger.</li>
         <li>Export everything as a file, or delete it, whenever you like.</li>
       </ul>
       <p class="promise-try"><button type="button" id="try-example" class="button-primary" hidden>Try it with an example household</button></p>
@@ -75,7 +76,7 @@
         <dt><span class="share-keep">Keep on this page</span></dt>
         <dd>Never leaves this page. Your steward can't read it.</dd>
         <dt><span class="share-steward">Steward can use this</span></dt>
-        <dd>Your steward can read it, and can include it in a message to another site after you approve that message.</dd>
+        <dd>Your steward can read it, and can include it in a message to another site after you approve that message. It can also use it to answer a yes-or-no question, if you allow that under <a href="#sharing">What your steward may tell other sites</a>.</dd>
       </dl>
       <div class="household-tools">
         <button type="button" id="load-example" class="button-quiet">Load an example household</button>
@@ -109,6 +110,31 @@
       <p id="household-empty" class="empty">Nothing here yet. Add something you own, an allergy or a recent trip, or load the example household.</p>
     </section>
 
+    <section id="sharing" class="sharing wrap" aria-labelledby="sharing-heading">
+      <div class="section-head">
+        <h2 id="sharing-heading">What your steward may tell other sites</h2>
+        <p>When you open a place from this page, such as a café, your steward can answer its questions for you. Choose what it may answer. Everything starts switched off.</p>
+      </div>
+      <form id="sharing-form" class="sharing-form" novalidate>
+        <fieldset>
+          <legend>Your steward may give yes-or-no answers about</legend>
+          <label class="switch"><input type="checkbox" id="share-allergies" name="allergies"> <span>Allergies, such as "Does this dish have anything we're allergic to?"</span></label>
+          <label class="switch"><input type="checkbox" id="share-diet" name="diet"> <span>Diet, such as "Does this dish suit how we eat?"</span></label>
+          <label class="switch"><input type="checkbox" id="share-budget" name="budget"> <span>Spending caps, such as "Is £9.50 within our eating-out budget?"</span></label>
+        </fieldset>
+        <div class="field note-field">
+          <label for="share-note">Anything your steward should keep in mind (optional)</label>
+          <textarea id="share-note" name="note" maxlength="500" rows="3" placeholder="For example: Only answer places we're ordering food from."></textarea>
+          <p class="small-note">For example: "Only answer places we're ordering food from" or "Never answer about our budget on weekdays." Your steward can follow a note only when an AI model is connected in the chat above. Without one, it holds back every answer while a note is written here.</p>
+        </div>
+        <div class="form-buttons">
+          <button type="submit" id="sharing-save" class="button-primary">Save the note</button>
+        </div>
+        <p id="sharing-status" class="small-note" role="status"></p>
+      </form>
+      <p class="sharing-how">Your steward only ever answers yes, no or "I don't know". It never sends your list, your caps or why. When it isn't sure a question is fair, it holds back and answers nothing. Entries marked Keep on this page are never used, so the answer is "I don't know". Every answer, and every question it held back, is saved in your ledger.</p>
+    </section>
+
     <section id="check" class="check wrap" aria-labelledby="check-heading">
       <div class="section-head">
         <h2 id="check-heading">Check your things and flights</h2>
@@ -125,7 +151,7 @@
     <section id="ledger" class="ledger wrap" aria-labelledby="ledger-heading">
       <div class="section-head">
         <h2 id="ledger-heading">Your ledger</h2>
-        <p>Every message your steward has sent to another site, what you decided and what came back. Saved in this browser only.</p>
+        <p>Every message your steward has sent to another site, every question a place asked it, what was decided and why, and what came back. Saved in this browser only.</p>
       </div>
       <div class="ledger-tools">
         <button type="button" id="export-ledger" class="button-quiet">Export the ledger</button>
@@ -148,18 +174,16 @@
         <p class="sites-lead">Your steward contacts none of these until you approve a message.</p>
         <ul id="peer-list" class="peer-list"></ul>
       </div>
-      <div id="answering" class="sites-part answering">
-        <h3 id="answering-heading">Sites that can ask it</h3>
-        <p class="sites-lead">A site you allow, such as a café, can ask your steward a yes-or-no question, for example whether a dish clashes with an allergy. Your steward works out the answer, shows it to you in its own window, and shares it only if you choose Share this answer. The site never sees your household. Each site gets up to five answers a day for each kind of question.</p>
-        <div class="answering-grid">
-          <div>
-            <h4>Allowed sites</h4>
-            <ul id="caller-list" class="caller-list"></ul>
-          </div>
+      <div id="places" class="sites-part places">
+        <h3 id="places-heading">Places your steward goes with you</h3>
+        <p class="sites-lead">Open one of these places with the button below and your steward goes along. When the place asks a yes-or-no question, such as whether a dish clashes with an allergy, your steward answers it for you, within what you allow under <a href="#sharing">What your steward may tell other sites</a>. You don't need to click anything there. Keep this page open while you use the place. If you open the place another way, your steward isn't with you and answers nothing.</p>
+        <p id="with-you" class="with-you" role="status">Your steward isn't with you anywhere right now.</p>
+        <div class="places-grid">
+          <ul id="place-list" class="place-list"></ul>
           <div>
             <h4>Recent questions</h4>
             <ul id="ask-list" class="ask-list"></ul>
-            <p id="ask-empty" class="empty">No site has asked yet.</p>
+            <p id="ask-empty" class="empty">No place has asked yet.</p>
           </div>
         </div>
       </div>
@@ -173,7 +197,7 @@
       </div>
       <ol class="fork-steps">
         <li>Get the files. Fork <a id="source-link" href="#">the Steward source</a> from its public repository, or download <a href="steward-source.zip">this site as a zip</a>. Both are free to use and change under the <a href="LICENSE.txt">Apache-2.0 licence</a>.</li>
-        <li>Choose your sites. In <code>steward.config.js</code>, list the sites your steward can ask and the sites that can ask it.</li>
+        <li>Choose your sites. In <code>steward.config.js</code>, list the sites your steward can ask and the places it goes with you.</li>
         <li>Upload the folder to any static host. Keep the <code>_headers</code> file so other sites can reach your steward.</li>
       </ol>
     </section>
@@ -187,7 +211,7 @@
         <li>When you chat, the AI provider you connect reads your messages and everything marked Steward can use this.</li>
         <li>Answers from other sites are their own claims. Check the recall notice, or ask your airline, before you act.</li>
         <li>Read each message before you approve it. Your steward blocks private entries, email addresses, phone numbers and street addresses, but it can't recognise every personal detail.</li>
-        <li>Your steward can't pay, book, file a claim, sign in or send messages for you.</li>
+        <li>Your steward answers a place's questions only while this page is open and you opened that place from here. It works in Chromium browsers such as Edge and Chrome.</li>
         <li>Changes made in chat happen straight away, with an Undo. Delete everything asks first.</li>
       </ul>
       <p class="small-note">No trackers, third-party scripts or fonts. Open source under Apache-2.0, built with the open agentic web toolkit.</p>

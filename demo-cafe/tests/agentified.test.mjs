@@ -1,7 +1,7 @@
-// Checks that Saffron Table's network, manifest, actions and Steward hand-off work together.
+// Checks that Saffron Table's network, manifest, actions and Steward checks work together.
 // Run: node --test "demo-cafe/tests/*.test.mjs"   (Quote the glob.)
 // These tests use the real runtime and the real page code, with a scripted model.
-// They call no LLM provider and contact no Steward: the partner session is a stand-in.
+// They call no LLM provider and contact no Steward: asking the Steward is a stand-in.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -16,25 +16,22 @@ import { ScriptedModel } from "./scripted_model.mjs";
 const NETWORK_NAME = "saffron_table";
 const READ_ACTION = "get_menu";
 const FILTER_ACTION = "filter_dishes";
-const NOTE_ACTION = "note_steward_answer";
 const WRITE_ACTION = "add_to_cart";
 const SET_ACTION = "set_cart_quantities";
 const IRREVERSIBLE_ACTION = "place_demo_order";
 // The page's address in these tests, the one it is served at on this machine.
 const BASE = "http://127.0.0.1:8081";
 const CALL_BUDGET = 16000;
-// The visitor's Steward, by the tool name the model sees.
-const STEWARD = {
-  tool: "steward",
-  url: "https://steward-home.pages.dev/steward",
+// What a partner's consent card shows, for the consent hook tests. The café lists no
+// partner today, but the hook stays.
+const PARTNER = {
   label: "Your Steward",
+  origin: "steward-home.pages.dev",
+  request: "A short request to a partner.",
 };
-// The questions the filter asks first, worked out by hand from the menu (see the README).
-const FIRST_ALLERGEN_REQUEST = "allergen_conflict? values: gluten, eggs, celery, mustard. For: Shakshuka with sourdough, Roast squash soup, Chickpea and spinach curry.";
-const SECOND_ALLERGEN_REQUEST = "allergen_conflict? values: gluten, milk, celery, sesame, sulphites, lupin. For: Falafel wrap, Mushroom risotto.";
 
 globalThis.document = StubDocument.fromHtml(await readFile(new URL("../index.html", import.meta.url), "utf8"), `${BASE}/`);
-const { registerActions } = await import("../site-actions.js");
+const { registerActions, SiteActions } = await import("../site-actions.js");
 const { App } = await import("../script.js");
 const { registerActions: registerBridgeActions } = await import("../bridge/bridge-actions.js");
 const { AssistantMount } = await import("../site.js");
@@ -153,12 +150,6 @@ class CafeTest {
 
   static async filter(registry, args) {
     const receipt = await CafeTest.run(registry, FILTER_ACTION, args);
-    assert.equal(receipt.status, "succeeded");
-    return receipt.result;
-  }
-
-  static async note(registry, request, answer, reference) {
-    const receipt = await CafeTest.run(registry, NOTE_ACTION, {request, answer, reference});
     assert.equal(receipt.status, "succeeded");
     return receipt.result;
   }
@@ -293,17 +284,11 @@ class CafeTest {
       "Never ask for passwords or payment card details.",
       "Then give what the page offers instead",
       "Do not ask the visitor to confirm an irreversible action",
-      "the first 140 characters of your request, so keep it shorter",
-      "Never put names, emails, phone numbers or booking codes in a request.",
-      "Call each partner at most once per visitor message.",
-      "never show its forms",
-      "always give its link from website_get_menu",
-      "is empty or starts with \"The user declined\", \"Skipped\" or \"Error from\", it did not answer: say so.",
       "This site cannot take payment, book tables, deliver, take orders for later, change, cancel or track an order once placed, or send emails or texts.",
       // The Steward rules: never ask the visitor to list their conditions.
       "never ask them to list allergies, diets or a budget",
-      "call steward with its steward_request unchanged as the request",
-      "If steward answers unknown, the visitor declines, or steward did not answer, say so and ask the visitor what they would like to do.",
+      "Call website_filter_dishes with concerns; it asks the Steward itself and marks each dish. Recommend only dishes marked cleared",
+      "For dishes marked unknown, withheld or not checked, or when steward_note says the Steward isn't with the visitor or couldn't be reached, say so plainly and ask the visitor what they would like to do.",
     ]) {
       assert.ok(instructions.includes(rule), `The instructions lack: ${rule}`);
     }
@@ -340,7 +325,7 @@ class CafeTest {
     }
     assert.equal(registered.get(READ_ACTION).effect, "read");
     assert.equal(registered.get(FILTER_ACTION).effect, "read");
-    assert.equal(registered.get(NOTE_ACTION).effect, "write");
+    assert.ok(!registered.has("note_steward_answer"), "No model may write a Steward answer.");
     assert.equal(registered.get(WRITE_ACTION).effect, "write");
     assert.equal(registered.get(SET_ACTION).effect, "write");
     assert.equal(registered.get(IRREVERSIBLE_ACTION).effect, "irreversible");
@@ -370,26 +355,6 @@ class CafeTest {
     await assert.rejects(shared.get(READ_ACTION).execute({}), /needs a browser/);
   }
 
-  /**
-   * The front agent is offered the Steward under its label, its origin is the only
-   * allowed peer, and building the tool table contacts nothing.
-   */
-  static async testStewardIsOffered() {
-    const loaded = await CafeTest.load();
-    const registry = await CafeTest.registry();
-    const ctx = CafeTest.context(loaded, registry, new ScriptedModel([]), CafeTest.approve);
-    const spec = loaded.network.getAgentSpec(loaded.network.findFrontMan());
-    const table = await CafeTest.table(loaded, ctx);
-    assert.deepEqual(table.toolByName.get(STEWARD.tool), {
-      kind: "remote",
-      url: STEWARD.url,
-      label: STEWARD.label,
-      callerSpec: spec,
-    });
-    assert.deepEqual(loaded.manifest.allowed_peers, [new URL(STEWARD.url).origin]);
-    assert.deepEqual(loaded.config.link_labels, {[STEWARD.url]: STEWARD.label});
-  }
-
   // ----- Reads -----------------------------------------------------------------------
 
   static async testReadActionRunsAsTool(t) {
@@ -402,7 +367,7 @@ class CafeTest {
     const ctx = CafeTest.context(loaded, registry, model, CafeTest.approve);
     const result = await runAgent(ctx, ctx.frontMan, "Which dishes are vegan?", null, []);
     assert.ok(model.toolNames(0).includes(`website_${READ_ACTION}`));
-    assert.ok(model.toolNames(0).includes(STEWARD.tool));
+    assert.ok(!model.toolNames(0).includes("steward"), "The café offers no partner tool.");
     assert.equal(model.toolResults(1)[0].status, "succeeded");
     assert.match(result.text, /found/);
     const sent = model.calls[0];
@@ -465,120 +430,94 @@ class CafeTest {
     assert.deepEqual(document.snapshot(), page);
   }
 
-  // ----- The Steward strategy --------------------------------------------------------
+  // ----- The Steward checks ----------------------------------------------------------
 
   /**
-   * Allergens: one question covers three dishes; "no" clears all three; a "yes" on a
-   * group narrows to one dish; "yes" on one dish rules it out.
+   * A stand-in for asking the Steward: records each ask and answers with answerFor.
+   *
+   * :param answerFor: (question) giving "yes", "no", "unknown" or "withheld"; or an
+   *   outcome object to return for the whole ask.
+   * :return: {ask, asks}.
    */
-  static async testAllergenQuestions() {
-    const registry = await CafeTest.registry();
-    App.page.forgetAnswers();
-    const first = await CafeTest.filter(registry, {concerns: ["allergens"]});
-    assert.equal(first.steward_request, FIRST_ALLERGEN_REQUEST);
-    assert.ok(first.steward_request.length <= 140);
-    assert.ok(first.dishes.every((d) => d.steward === "not checked"));
-    assert.equal(App.parseRequest(first.steward_request).context.length <= 80, true);
-    // The page shows the answer once it is noted.
-    const noted = await CafeTest.note(registry, FIRST_ALLERGEN_REQUEST, "no", "ST-1");
-    assert.equal(noted.ok, true);
-    assert.equal(document.getElementById("steward-answers").children.length, 1);
-    assert.equal(document.getElementById("steward-empty").hidden, true);
-    assert.equal(document.getElementById("forget-steward").disabled, false);
-    const second = await CafeTest.filter(registry, {concerns: ["allergens"]});
-    const cleared = second.dishes.filter((d) => d.steward === "cleared").map((d) => d.id);
-    assert.deepEqual(cleared, ["shakshuka", "squash_soup", "chickpea_curry"]);
-    // Three dishes would make the request longer than 140 characters, so it asks about two.
-    assert.equal(second.steward_request, SECOND_ALLERGEN_REQUEST);
-    await CafeTest.note(registry, SECOND_ALLERGEN_REQUEST, "yes", "ST-2");
-    const third = await CafeTest.filter(registry, {concerns: ["allergens"]});
-    assert.equal(third.steward_request, "allergen_conflict? values: gluten, sesame, lupin. For: Falafel wrap.");
-    await CafeTest.note(registry, third.steward_request, "yes", "ST-3");
-    const fourth = await CafeTest.filter(registry, {concerns: ["allergens"]});
-    assert.deepEqual(fourth.left_out, [{id: "falafel_wrap", name: "Falafel wrap", reason: "Your Steward said it conflicts with your allergens."}]);
-    assert.ok(fourth.steward_request.length <= 140);
-    assert.ok(!CafeTest.ids(fourth.dishes).includes("falafel_wrap"));
-    // A visitor-stated filter and the Steward's answers apply together.
-    const vegan = await CafeTest.filter(registry, {concerns: ["allergens"], diet: "vegan"});
-    assert.deepEqual(vegan.dishes.filter((d) => d.steward === "cleared").map((d) => d.id), ["squash_soup", "chickpea_curry"]);
-  }
-
-  static async testDietQuestions() {
-    const registry = await CafeTest.registry();
-    App.page.forgetAnswers();
-    const first = await CafeTest.filter(registry, {concerns: ["diet"]});
-    assert.equal(first.steward_request, "diet_fit? values: vegetarian. For: Shakshuka with sourdough, Roast squash soup, Chickpea and spinach curry.");
-    await CafeTest.note(registry, first.steward_request, "no", "ST-4");
-    const second = await CafeTest.filter(registry, {concerns: ["diet"]});
-    // "No" to vegetarian rules out dishes labelled only vegetarian, and every unlabelled dish.
-    assert.deepEqual(CafeTest.ids(second.left_out), ["shakshuka", "mussels"]);
-    assert.equal(second.steward_request, "diet_fit? values: vegetarian, vegan, halal. For: Roast squash soup, Chickpea and spinach curry, Falafel wrap.");
-    await CafeTest.note(registry, second.steward_request, "yes", "ST-5");
-    const third = await CafeTest.filter(registry, {concerns: ["diet"]});
-    assert.deepEqual(third.dishes.filter((d) => d.steward === "cleared").map((d) => d.id), ["squash_soup", "chickpea_curry", "falafel_wrap"]);
-  }
-
-  static async testBudgetQuestions() {
-    const registry = await CafeTest.registry();
-    App.page.forgetAnswers();
-    const first = await CafeTest.filter(registry, {concerns: ["budget"]});
-    // The dearest dish first: a "yes" clears the whole menu in one question.
-    assert.equal(first.steward_request, "within_budget? values: eating out. amount: 14.50 GBP. For: dishes up to £14.50.");
-    assert.deepEqual(App.parseRequest(first.steward_request), {kind: "within_budget", values: ["eating out"], amount: 1450, context: "dishes up to £14.50"});
-    await CafeTest.note(registry, first.steward_request, "no", "");
-    const second = await CafeTest.filter(registry, {concerns: ["budget"]});
-    assert.deepEqual(second.left_out, [{id: "mussels", name: "Mussels in white wine", reason: "Your Steward said it is over your eating-out budget."}]);
-    // After a "no", the middle price of what is left.
-    assert.equal(second.steward_request, "within_budget? values: eating out. amount: 10.00 GBP. For: dishes up to £10.00.");
-    await CafeTest.note(registry, second.steward_request, "yes", "ST-6");
-    const third = await CafeTest.filter(registry, {concerns: ["budget"]});
-    assert.deepEqual(third.dishes.filter((d) => d.steward === "cleared").map((d) => d.id), ["shakshuka", "squash_soup", "falafel_wrap", "peanut_noodles", "almond_cake"]);
+  static fakeSteward(answerFor) {
+    const asks = [];
+    let count = 0;
+    const ask = async (questions, purpose) => {
+      asks.push({questions: JSON.parse(JSON.stringify(questions)), purpose: purpose});
+      if (typeof answerFor !== "function") {
+        return answerFor;
+      }
+      count += 1;
+      return {type: "answers", reference: `STW-T${count}`, answers: questions.map(answerFor)};
+    };
+    return {ask: ask, asks: asks};
   }
 
   /**
-   * "unknown" stops the questions for that kind and tells the agent to ask the visitor.
-   * Several concerns go in the order allergens, diet, budget.
+   * Run the registered filter with a stand-in Steward.
    */
-  static async testUnknownAnswer() {
-    const registry = await CafeTest.registry();
-    App.page.forgetAnswers();
-    await CafeTest.note(registry, FIRST_ALLERGEN_REQUEST, "unknown", "ST-7");
-    const onlyAllergens = await CafeTest.filter(registry, {concerns: ["allergens"]});
-    assert.equal(onlyAllergens.steward_request, null);
-    assert.match(onlyAllergens.steward_note, /answered "unknown" to allergen_conflict: tell the visitor, and ask what they would like to do/);
-    assert.ok(onlyAllergens.dishes.every((d) => d.steward === "not checked" || d.allergens.length === 0));
-    const withBudget = await CafeTest.filter(registry, {concerns: ["budget", "allergens"]});
-    assert.match(withBudget.steward_request, /^within_budget\?/);
-    assert.match(withBudget.steward_note, /unknown/);
-  }
-
-  /**
-   * The note refuses anything that is not a question the filter wrote, and changes
-   * nothing then. The page's button forgets every answer.
-   */
-  static async testNoteRefusesAndForget() {
-    const registry = await CafeTest.registry();
-    App.page.forgetAnswers();
-    await CafeTest.note(registry, FIRST_ALLERGEN_REQUEST, "no", "ST-8");
-    const before = await CafeTest.readState(registry);
-    for (const request of [
-      "Does the visitor have allergies?",
-      "allergen_conflict? values: gluten, cheese. For: Toast.",
-      "within_budget? values: eating out. For: dishes.",
-      "diet_fit? values: vegan. amount: 3.00 GBP. For: Soup.",
-    ]) {
-      const result = await CafeTest.note(registry, request, "no", "");
-      assert.equal(result.ok, false, request);
-      assert.equal(result.reason, "Pass the steward_request text from website_filter_dishes unchanged.");
+  static async filterWith(registry, args, steward) {
+    const saved = SiteActions.askSteward;
+    SiteActions.askSteward = steward.ask;
+    try {
+      return await CafeTest.filter(registry, args);
+    } finally {
+      SiteActions.askSteward = saved;
     }
-    assert.deepEqual(await CafeTest.readState(registry), before);
-    // The same question answered again replaces the older answer.
-    await CafeTest.note(registry, FIRST_ALLERGEN_REQUEST, "yes", "ST-9");
-    const state = await CafeTest.readState(registry);
-    assert.equal(state.stewardAnswers.length, 1);
-    assert.equal(state.stewardAnswers[0].answer, "yes");
+  }
+
+  /**
+   * The café has no partner tool: the page asks the Steward itself.
+   */
+  static async testNoPartnerTool() {
+    const loaded = await CafeTest.load();
+    const registry = await CafeTest.registry();
+    const ctx = CafeTest.context(loaded, registry, new ScriptedModel([]), CafeTest.approve);
+    const table = await CafeTest.table(loaded, ctx);
+    for (const [name, entry] of table.toolByName) {
+      assert.notEqual(entry.kind, "remote", `${name} is a partner tool.`);
+    }
+    assert.deepEqual(loaded.manifest.allowed_peers, []);
+    assert.equal(loaded.config.link_labels, undefined);
+    assert.ok(!JSON.stringify(loaded.config).includes("steward-home.pages.dev"));
+  }
+
+  /**
+   * One ask, one question per dish per concern, in menu order; the answers go straight
+   * into the page and the filter marks each dish.
+   */
+  static async testFilterAsksTheSteward() {
+    const registry = await CafeTest.registry();
+    App.page.forgetAnswers();
+    const page = CafeTest.fakeSteward((q) => (q.values.includes("peanuts") || q.values.includes("tree nuts") ? "yes" : "no"));
+    const result = await CafeTest.filterWith(registry, {concerns: ["allergens"]}, page);
+    assert.equal(page.asks.length, 1);
+    const sent = page.asks[0];
+    assert.equal(sent.purpose, "Checking which dishes suit the visitor's household, for their order.");
+    assert.equal(sent.questions.length, 11);
+    assert.deepEqual(sent.questions[0], {kind: "allergen_conflict", values: ["gluten", "eggs"], context: "Shakshuka with sourdough"});
+    assert.deepEqual(sent.questions.map((q) => q.context), App.MENU.map((item) => item.name));
+    assert.deepEqual(result.left_out, [
+      {id: "peanut_noodles", name: "Peanut noodle salad", reason: "Your Steward said it conflicts with your allergens."},
+      {id: "almond_cake", name: "Orange and almond cake", reason: "Your Steward said it conflicts with your allergens."},
+    ]);
+    assert.ok(result.dishes.every((d) => d.steward === "cleared"));
+    assert.match(result.steward_note, /^Checked 11 questions with the visitor's Steward \(reference STW-T1\)\. /);
+    assert.match(result.steward_note, /Recommend only dishes marked cleared\./);
+    // The answers are on the page, from the chat, and the page shows them.
+    assert.equal(App.page.answers.length, 11);
+    assert.ok(App.page.answers.every((a) => a.via === "chat" && a.reference === "STW-T1"));
+    assert.equal(document.getElementById("steward-answers").children.length, 11);
     assert.equal(document.getElementById("steward-answers").children[0].textContent,
-      "Asked about allergies for \"Shakshuka with sourdough, Roast squash soup, Chickpea and spinach curry\": gluten, eggs, celery, mustard. Your Steward said yes (reference ST-9).");
+      "Asked about allergies for \"Shakshuka with sourdough\": gluten, eggs. Your Steward said no (reference STW-T1).");
+    // Asking again asks nothing new.
+    const again = await CafeTest.filterWith(registry, {concerns: ["allergens"]}, page);
+    assert.equal(page.asks.length, 1);
+    assert.deepEqual(CafeTest.ids(again.dishes), CafeTest.ids(result.dishes));
+    // A visitor-stated filter and the Steward's answers apply together.
+    const vegan = await CafeTest.filterWith(registry, {concerns: ["allergens"], diet: "vegan"}, page);
+    assert.deepEqual(CafeTest.ids(vegan.dishes), ["squash_soup", "chickpea_curry", "falafel_wrap"]);
+    // The Forget button clears them.
     document.getElementById("forget-steward").dispatch("click");
     assert.deepEqual((await CafeTest.readState(registry)).stewardAnswers, []);
     assert.equal(document.getElementById("steward-empty").hidden, false);
@@ -586,83 +525,156 @@ class CafeTest {
   }
 
   /**
-   * The scripted model hands off to the Steward with the request the filter wrote. The
-   * card shows it before any contact, the Steward is asked once per message, and the
-   * answer it gives clears the dishes.
+   * At most 20 questions in one ask, dish by dish; the rest wait for the next call.
    */
-  static async testStewardHandOff() {
-    const loaded = await CafeTest.load();
+  static async testFilterCapsOneAsk() {
     const registry = await CafeTest.registry();
     App.page.forgetAnswers();
-    const model = new ScriptedModel([
-      {tool: `website_${FILTER_ACTION}`, arguments: {concerns: ["allergens"]}},
-      {tool: STEWARD.tool, arguments: {request: FIRST_ALLERGEN_REQUEST}},
-      {tool: `website_${NOTE_ACTION}`, arguments: {request: FIRST_ALLERGEN_REQUEST, answer: "no", reference: "ST-42"}},
-      {tool: `website_${FILTER_ACTION}`, arguments: {concerns: ["allergens"]}},
-      // A second ask in the same visitor message is skipped by the runtime.
-      {tool: STEWARD.tool, arguments: {request: SECOND_ALLERGEN_REQUEST}},
-      {text: "Your Steward says these three are fine for you."},
+    const page = CafeTest.fakeSteward((q) => (q.kind === "allergen_conflict" ? "no" : "yes"));
+    const concerns = {concerns: ["allergens", "diet", "budget"]};
+    const first = await CafeTest.filterWith(registry, concerns, page);
+    // 11 allergen, 10 diet (mussels has no diet label) and 11 budget questions: 20 go first.
+    assert.equal(page.asks[0].questions.length, 20);
+    assert.deepEqual(page.asks[0].questions.slice(0, 4).map((q) => [q.kind, q.context]), [
+      ["allergen_conflict", "Shakshuka with sourdough"],
+      ["diet_fit", "Shakshuka with sourdough"],
+      ["within_budget", "Shakshuka with sourdough"],
+      ["allergen_conflict", "Roast squash soup"],
     ]);
-    const ctx = CafeTest.context(loaded, registry, model, CafeTest.approve);
-    ctx.composition = CafeTest.composition();
-    const cards = [];
-    const contacted = [];
-    ctx.requestConsent = async (info) => {
-      cards.push(info);
-      return "allow";
-    };
-    ctx.resolveRemote = async (url) => {
-      contacted.push(url);
-      return {
-        invoke: async (request) => {
-          contacted.push(request.user_message.text);
-          return {result: {cruse: 1, text: "The visitor shared the answer: no. Reference ST-42."}, slyData: {}};
-        },
-      };
-    };
-    const result = await runAgent(ctx, ctx.frontMan, "What would you recommend for lunch? I have some allergies.", null, []);
-    assert.equal(cards.length, 1, "The Steward was asked more than once in one message.");
-    assert.equal(cards[0].kind, "network");
-    assert.equal(cards[0].peerLabel, STEWARD.label);
-    assert.equal(cards[0].peerOrigin, "steward-home.pages.dev");
-    assert.equal(cards[0].requestText, FIRST_ALLERGEN_REQUEST);
-    assert.ok(cards[0].requestText.length < 140);
-    assert.doesNotMatch(cards[0].requestText, /@|\d{5,}|Sam/);
-    assert.deepEqual(contacted, [STEWARD.url, FIRST_ALLERGEN_REQUEST]);
-    // The partner tool's result reached the model, then the second ask was skipped.
-    const toolTexts = model.calls[5].messages.filter((m) => m.role === "tool").map((m) => String(m.content));
-    assert.match(toolTexts[1], /shared the answer: no/);
-    assert.match(toolTexts[4], /^Skipped Your Steward: that network was already consulted/);
-    const finalFilter = JSON.parse(toolTexts[3]).result;
-    assert.deepEqual(finalFilter.dishes.filter((d) => d.steward === "cleared").map((d) => d.id), ["shakshuka", "squash_soup", "chickpea_curry"]);
-    assert.match(result.text, /fine for you/);
+    assert.match(first.steward_note, /\d+ more questions? (is|are) left: call website_filter_dishes again with the same arguments to check the rest\./);
+    const second = await CafeTest.filterWith(registry, concerns, page);
+    assert.equal(page.asks.length, 2);
+    const firstDishes = new Set(page.asks[0].questions.map((q) => q.context));
+    assert.ok(page.asks[1].questions.every((q) => !firstDishes.has(q.context) || q.context === "Chicken shawarma plate"));
+    assert.doesNotMatch(second.steward_note, /more questions? (is|are) left/);
+    await CafeTest.filterWith(registry, concerns, page);
+    assert.equal(page.asks.length, 2, "Nothing is left to ask.");
+    App.page.forgetAnswers();
   }
 
   /**
-   * A declined card contacts nothing, and the agent gets the runtime's "declined" text.
+   * Diet and budget questions come from each dish's own labels and price.
    */
-  static async testStewardDeclined() {
+  static async testDietAndBudgetQuestions() {
+    const registry = await CafeTest.registry();
+    App.page.forgetAnswers();
+    const page = CafeTest.fakeSteward((q) => {
+      if (q.kind === "diet_fit") {
+        return q.values.includes("vegan") ? "yes" : "no";
+      }
+      return q.amount <= 10 ? "yes" : "no";
+    });
+    const diet = await CafeTest.filterWith(registry, {concerns: ["diet"]}, page);
+    assert.deepEqual(page.asks[0].questions.find((q) => q.context === "Falafel wrap"), {kind: "diet_fit", values: ["vegetarian", "vegan", "halal"], context: "Falafel wrap"});
+    assert.ok(!page.asks[0].questions.some((q) => q.context === "Mussels in white wine"), "A dish with no diet label cannot be asked about.");
+    // A "no" to vegetarian means the household has a diet, so a dish with no label fails it.
+    assert.deepEqual(CafeTest.ids(diet.dishes), ["squash_soup", "chickpea_curry", "falafel_wrap", "peanut_noodles"]);
+    assert.equal(diet.left_out.find((d) => d.id === "mussels").reason, "Your Steward said it does not fit your diet.");
+    assert.equal(diet.dishes.find((d) => d.id === "falafel_wrap").steward, "cleared");
+    const budget = await CafeTest.filterWith(registry, {concerns: ["budget"]}, page);
+    assert.deepEqual(page.asks[1].questions[0], {kind: "within_budget", values: ["eating out"], context: "Shakshuka with sourdough", amount: 9.5, currency: "GBP"});
+    assert.deepEqual(CafeTest.ids(budget.dishes), ["shakshuka", "squash_soup", "falafel_wrap", "peanut_noodles", "almond_cake"]);
+    assert.equal(budget.left_out.find((d) => d.id === "mussels").reason, "Your Steward said it is over your eating-out budget.");
+    App.page.forgetAnswers();
+  }
+
+  /**
+   * unknown and withheld settle nothing: the dish stays in, marked, and is not asked again.
+   */
+  static async testUnknownAndWithheld() {
+    const registry = await CafeTest.registry();
+    App.page.forgetAnswers();
+    const page = CafeTest.fakeSteward((q) => (q.context === "Shakshuka with sourdough" ? "unknown" : q.context === "Falafel wrap" ? "withheld" : "no"));
+    const result = await CafeTest.filterWith(registry, {concerns: ["allergens"]}, page);
+    assert.equal(result.dishes.find((d) => d.id === "shakshuka").steward, "unknown");
+    assert.equal(result.dishes.find((d) => d.id === "falafel_wrap").steward, "withheld");
+    assert.match(result.steward_note, /unknown: the Steward didn't know\. withheld: the Steward chose not to answer\./);
+    assert.match(document.getElementById("steward-answers").children[3].textContent, /Your Steward chose not to answer \(reference STW-T1\)\.$/);
+    await CafeTest.filterWith(registry, {concerns: ["allergens"]}, page);
+    assert.equal(page.asks.length, 1, "An answered question is not asked again.");
+    App.page.forgetAnswers();
+  }
+
+  /**
+   * Without the Steward along, or when it can't be reached, nothing is kept and the note
+   * says what to tell the visitor.
+   */
+  static async testStewardNotWithYou() {
+    const registry = await CafeTest.registry();
+    App.page.forgetAnswers();
+    const away = await CafeTest.filterWith(registry, {concerns: ["allergens"]}, CafeTest.fakeSteward({type: "not_with_you"}));
+    assert.match(away.steward_note, /^The visitor's Steward isn't with them on this visit, so nothing was checked\. Tell the visitor: open Saffron Table from their Steward page, and their Steward answers for them\./);
+    assert.ok(away.dishes.every((d) => d.steward === "not checked"));
+    assert.equal(away.dishes.length, 11);
+    const lost = await CafeTest.filterWith(registry, {concerns: ["budget"]}, CafeTest.fakeSteward({type: "unreachable"}));
+    assert.match(lost.steward_note, /couldn't be reached just now/);
+    const refused = await CafeTest.filterWith(registry, {concerns: ["diet"]}, CafeTest.fakeSteward({type: "refused", reason: "No."}));
+    assert.match(refused.steward_note, /^The visitor's Steward didn't answer: No\./);
+    assert.deepEqual(App.page.answers, []);
+  }
+
+  /**
+   * Only this page's code keeps answers, and it refuses anything it did not ask.
+   */
+  static async testNoteAnswerRefuses() {
+    App.page.forgetAnswers();
+    const good = App.question("allergen_conflict", App.findItem("shakshuka"));
+    for (const [question, answer] of [
+      [null, "yes"],
+      [{kind: "medicines", values: ["aspirin"], amount: null, context: "x"}, "yes"],
+      [{kind: "allergen_conflict", values: ["cheese"], amount: null, context: "Toast"}, "no"],
+      [{kind: "within_budget", values: ["eating out"], amount: null, context: "x"}, "no"],
+      [{kind: "diet_fit", values: ["vegan"], amount: 300, context: "Soup"}, "no"],
+      [good, "maybe"],
+    ]) {
+      assert.equal(App.page.noteAnswer(question, answer, "").ok, false, JSON.stringify(question));
+    }
+    assert.deepEqual(App.page.answers, []);
+    App.page.noteAnswer(good, "no", "R1");
+    App.page.noteAnswer(good, "yes", "R2");
+    assert.equal(App.page.answers.length, 1, "A newer answer to the same question replaces the older one.");
+    assert.equal(App.page.answers[0].answer, "yes");
+    App.page.forgetAnswers();
+  }
+
+  /**
+   * In the chat, the model calls the filter; the page asks the Steward and the model only
+   * reads what came back. No card, no partner, and no model retypes an answer.
+   */
+  static async testChatChecksWithTheSteward() {
     const loaded = await CafeTest.load();
     const registry = await CafeTest.registry();
     App.page.forgetAnswers();
-    const model = new ScriptedModel([
-      {tool: `website_${FILTER_ACTION}`, arguments: {concerns: ["allergens"]}},
-      {tool: STEWARD.tool, arguments: {request: FIRST_ALLERGEN_REQUEST}},
-      {text: "You chose not to ask your Steward. What would you like to do?"},
-    ]);
-    const ctx = CafeTest.context(loaded, registry, model, CafeTest.approve);
-    ctx.composition = CafeTest.composition();
-    ctx.requestConsent = async () => "decline";
-    let contacted = false;
-    ctx.resolveRemote = async () => {
-      contacted = true;
-      throw new Error("must not be contacted");
-    };
-    await runAgent(ctx, ctx.frontMan, "Recommend me something, I have allergies.", null, []);
-    assert.equal(contacted, false);
-    const toolTexts = model.calls[2].messages.filter((m) => m.role === "tool").map((m) => String(m.content));
-    assert.match(toolTexts[1], /^The user declined to contact steward-home\.pages\.dev\./);
-    assert.deepEqual((await CafeTest.readState(registry)).stewardAnswers, []);
+    const page = CafeTest.fakeSteward((q) => (q.values.includes("gluten") ? "yes" : "no"));
+    const saved = SiteActions.askSteward;
+    SiteActions.askSteward = page.ask;
+    try {
+      const model = new ScriptedModel([
+        {tool: `website_${FILTER_ACTION}`, arguments: {concerns: ["allergens"]}},
+        {text: "These dishes are fine for you."},
+      ]);
+      const ctx = CafeTest.context(loaded, registry, model, CafeTest.approve);
+      ctx.composition = CafeTest.composition();
+      const cards = [];
+      ctx.requestConsent = async (info) => {
+        cards.push(info);
+        return "allow";
+      };
+      ctx.resolveRemote = async () => {
+        throw new Error("must not be contacted");
+      };
+      const result = await runAgent(ctx, ctx.frontMan, "What would you recommend for lunch? I have some allergies.", null, []);
+      assert.deepEqual(cards, []);
+      assert.equal(page.asks.length, 1);
+      const toolTexts = model.calls[1].messages.filter((m) => m.role === "tool").map((m) => String(m.content));
+      const filtered = JSON.parse(toolTexts[0]).result;
+      assert.deepEqual(CafeTest.ids(filtered.dishes), ["squash_soup", "chickpea_curry", "mushroom_risotto", "kedgeree", "prawn_salad", "almond_cake"]);
+      assert.ok(filtered.dishes.every((d) => d.steward === "cleared"));
+      assert.match(result.text, /fine for you/);
+    } finally {
+      SiteActions.askSteward = saved;
+      App.page.forgetAnswers();
+    }
   }
 
   // ----- Cart and order --------------------------------------------------------------
@@ -897,7 +909,7 @@ class CafeTest {
     const chatInput = new StubElement("textarea");
     document.provide("#ns-input", [chatInput]);
     AssistantMount.defaultConsent = CafeTest.pendingCard;
-    const answer = AssistantMount.consent({kind: "network", peerLabel: STEWARD.label, peerOrigin: "steward-home.pages.dev", requestText: FIRST_ALLERGEN_REQUEST});
+    const answer = AssistantMount.consent({kind: "network", peerLabel: PARTNER.label, peerOrigin: PARTNER.origin, requestText: PARTNER.request});
     assert.equal(newest.card.getAttribute("role"), "group");
     assert.equal(newest.card.getAttribute("aria-label"), newest.title.textContent);
     assert.equal(newest.title.focused, true);
@@ -919,7 +931,7 @@ class CafeTest {
     document.activeElement = field;
     try {
       AssistantMount.defaultConsent = CafeTest.pendingCard;
-      const answer = AssistantMount.consent({kind: "network", peerLabel: STEWARD.label, peerOrigin: "steward-home.pages.dev", requestText: FIRST_ALLERGEN_REQUEST});
+      const answer = AssistantMount.consent({kind: "network", peerLabel: PARTNER.label, peerOrigin: PARTNER.origin, requestText: PARTNER.request});
       assert.equal(newest.card.getAttribute("role"), "group");
       assert.notEqual(newest.title.focused, true);
       CafeTest.answerCard("decline");
@@ -981,20 +993,20 @@ class CafeTest {
   }
 }
 
-test("network is valid, has no demo mode and keeps its grounding, partner and Steward rules", CafeTest.testNetworkIsValid);
+test("network is valid, has no demo mode and keeps its grounding and Steward rules", CafeTest.testNetworkIsValid);
 test("agentTools are exactly the page's local-only actions", CafeTest.testActionsMatchManifest);
 test("the bridge shares only the two menu reads, with every site", CafeTest.testBridgeSharesMenuReads);
-test("the Steward is offered as a partner under its label", CafeTest.testStewardIsOffered);
+test("the café has no partner tool: the page asks the Steward itself", CafeTest.testNoPartnerTool);
 test("front agent reads page state through a website tool within the call budget", CafeTest.testReadActionRunsAsTool);
 test("get_menu returns the menu, facts, cart and Steward answers and changes nothing", CafeTest.testReadStateContent);
 test("filter_dishes applies the visitor's own filters in code", CafeTest.testFilterDishes);
-test("allergen questions: groups of dishes, narrowing after a yes", CafeTest.testAllergenQuestions);
-test("diet questions use the labels a group shares", CafeTest.testDietQuestions);
-test("budget questions start at the dearest dish, then halve", CafeTest.testBudgetQuestions);
-test("an unknown answer stops that kind of question", CafeTest.testUnknownAnswer);
-test("note_steward_answer refuses other text, and the page forgets answers", CafeTest.testNoteRefusesAndForget);
-test("scripted model hands off to the Steward with the filter's request, once per message", CafeTest.testStewardHandOff);
-test("a declined Steward card contacts nothing", CafeTest.testStewardDeclined);
+test("filter_dishes asks the Steward once, one question per dish, and keeps the answers on the page", CafeTest.testFilterAsksTheSteward);
+test("filter_dishes sends at most 20 questions, dish by dish, and says how many are left", CafeTest.testFilterCapsOneAsk);
+test("diet and budget questions come from each dish's own labels and price", CafeTest.testDietAndBudgetQuestions);
+test("unknown and withheld answers settle nothing and are not asked again", CafeTest.testUnknownAndWithheld);
+test("without the Steward along, nothing is kept and the note says what to tell the visitor", CafeTest.testStewardNotWithYou);
+test("only the page's code keeps answers, and it refuses questions it did not ask", CafeTest.testNoteAnswerRefuses);
+test("in the chat, the page asks the Steward and no model retypes an answer", CafeTest.testChatChecksWithTheSteward);
 test("add_to_cart changes the cart and refuses an unknown id", CafeTest.testWriteActionChangesState);
 test("set_cart_quantities sets and removes, and refuses duplicates", CafeTest.testSetQuantities);
 test("the order needs confirmation and a decline changes nothing", CafeTest.testIrreversibleActionNeedsConfirmation);

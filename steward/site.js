@@ -13,7 +13,11 @@
 //   4. The visitor's decision goes in the ledger. What came back is added from the
 //      runtime's trace when the call ends.
 // "Always allow" is remembered here, not in the runtime, so the guard runs on every call.
+//
+// It also gives the release decision (js/release.js) its judge: one headless call to the
+// page's own AI model, outside the chat, when the visitor has connected one.
 import { Steward } from "./js/app.js";
+import { makeJudge } from "./js/judge.js";
 import { checkOutbound, blockedNotice } from "./js/guard.js";
 import { wasComposed } from "./js/compose.js";
 import { TurnCheck, siteReportsRecall, replyAffirmsRecall } from "./js/turncheck.js";
@@ -27,7 +31,7 @@ export class AssistantMount {
   /**
    * The first chat message once the visitor has a key.
    */
-  static GREETING = "I'm your steward. I can check your things and pantry for recalls, work out what a late flight entitles you to, look into a business or hazards near home, and remember facts about your household. Before I contact another site, I show you the message and wait for your answer.";
+  static GREETING = "I'm your steward. I can check your things and pantry for recalls, work out what a late flight entitles you to, look into a business or hazards near home, and remember facts about your household. Before I contact another site, I show you the message and wait for your answer. When you open a place from this page, I also answer its yes-or-no questions within what you let me share.";
 
   /**
    * The confirmation dialog's words for each irreversible action.
@@ -74,6 +78,7 @@ export class AssistantMount {
       AssistantMount.defaultConsent = booted.engine.onConsent;
       booted.engine.onConsent = AssistantMount.consent;
       booted.engine.trace.addEventListener("event", AssistantMount.onTrace);
+      Steward.findJudge = () => AssistantMount.judge();
       const needsKey = AssistantMount.needsKey(booted.engine);
       status.textContent = needsKey
         ? "To chat, connect an AI model in AI model settings, below the chat. The rest of the page works without one."
@@ -98,6 +103,18 @@ export class AssistantMount {
     return !engine.mockLLM
       && !engine.publisherFundedLLM
       && (!engine.byokKey || engine.byokKey === "demo");
+  }
+
+  /**
+   * The release judge: one chat call to the page's own model, with no tools, outside the
+   * chat. It leaves the chat history and the chat on the page untouched.
+   *
+   * :param engine: The runtime's engine; the booted one by default.
+   * :return: An async function (messages, signal) giving the model's reply text, or null
+   *   when no model is connected.
+   */
+  static judge(engine = AssistantMount.engine) {
+    return makeJudge(engine, AssistantMount.needsKey);
   }
 
   /**

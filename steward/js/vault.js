@@ -367,10 +367,11 @@ export class Vault {
   }
 
   /**
+   * :param extra: More to keep in the file, such as {sharing}.
    * :return: The whole vault as pretty JSON, for the visitor to keep.
    */
-  exportJson() {
-    return JSON.stringify({ steward: "household", exported: today(), entries: this.all() }, null, 2);
+  exportJson(extra = {}) {
+    return JSON.stringify({ steward: "household", exported: today(), entries: this.all(), ...extra }, null, 2);
   }
 
   /**

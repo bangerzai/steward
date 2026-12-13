@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Saffron Table is a demo café. See the menu with allergens and prices, and check a dish against your allergies, diet or budget through your own Steward without sharing your list.">
+    <meta name="description" content="Saffron Table is a demo café. See the menu with allergens and prices, and check dishes against your allergies, diet or budget with your own Steward, without sharing your list.">
     <title>Saffron Table, a demo café</title>
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="styles.css">
@@ -20,7 +20,7 @@
     <main id="top">
       <section class="hero" aria-labelledby="welcome">
         <h1 id="welcome">Lunch, without the awkward allergy questions</h1>
-        <p>Keep your allergies, diet and budget in your Steward. We ask it a yes-or-no question about a dish, you decide whether to share the answer, and we never see your list.</p>
+        <p>Keep your allergies, diet and budget in your Steward. Open this café from your Steward and it answers our yes-or-no questions about dishes for you. We never see your list.</p>
         <p class="hero-try"><a href="#try-steward">Check a dish with your Steward</a></p>
       </section>
       <div class="ordering-layout">
@@ -59,13 +59,13 @@
       </section>
       <section id="steward" class="steward" aria-labelledby="steward-heading">
         <h2 id="steward-heading" tabindex="-1">What your Steward shared with us</h2>
-        <p id="steward-note">When you ask us for a recommendation, or mention an allergy, a diet or a budget, we ask <a href="https://steward-home.pages.dev/">your Steward</a> one yes-or-no question instead of asking you. Your Steward shows you the question and its answer, and you choose whether to share it. We keep shared answers in this tab only.</p>
-        <p id="steward-empty">Nothing yet. Your Steward hasn't shared an answer with us.</p>
+        <p id="steward-note">Open this café from <a href="https://steward-home.pages.dev/">your Steward</a> and it answers for you. When you press Ask my Steward, or ask the chat for a recommendation, we ask your Steward yes-or-no questions about our dishes instead of asking you. It answers only what you allowed in your Steward, and it never tells us your list. We contact your Steward only then, not when the page loads, and we keep its answers in this tab only.</p>
+        <p id="steward-empty">Nothing yet. Your Steward hasn't answered us.</p>
         <ul id="steward-answers" class="answers"></ul>
         <button id="forget-steward" type="button" class="quiet" disabled>Forget these answers</button>
         <section id="try-steward" class="try-steward" aria-labelledby="try-heading">
           <h3 id="try-heading">Check a dish with your Steward</h3>
-          <p>Pick a dish and what to check. You see the exact question first. Your Steward answers it in its own window, and you choose whether to share the answer with us.</p>
+          <p>Pick a dish and what to check. You see the exact question first. Your Steward answers right here, if you opened this café from your Steward page.</p>
           <div class="try-field">
             <label for="try-dish">Dish</label>
             <select id="try-dish"></select>
@@ -81,10 +81,9 @@
             <p id="try-question" aria-live="polite"></p>
             <dl id="try-sent" class="try-sent"></dl>
           </div>
-          <p id="try-consent" class="note">This opens your Steward's own window on <strong id="try-host"></strong>. Only the question above is sent: nothing about you or your order. In that window you see the answer and choose whether to share it with us.</p>
+          <p id="try-consent" class="note">Only the question above goes to your Steward on <strong id="try-host"></strong>: nothing about you or your order. Your Steward answers yes, no or "I don't know", or chooses not to answer.</p>
           <div class="try-actions">
             <button id="try-ask" type="button" aria-describedby="try-consent">Ask my Steward</button>
-            <button id="try-cancel" type="button" class="quiet" hidden>Cancel</button>
           </div>
           <p id="try-status" class="try-status" role="status" aria-live="polite"></p>
         </section>
@@ -97,7 +96,7 @@
       <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
         <h2 id="assistant-heading">Ask Saffron Table</h2>
         <p>Ask about dishes, allergens and prices, get a recommendation checked with your Steward, or have the assistant fill your order.</p>
-        <p class="assistant-note">The chat runs on an AI model you connect in AI model settings, below the chat. Your messages and our menu go to that provider. You confirm an order before it's placed, and you approve every question sent to your Steward.</p>
+        <p class="assistant-note">The chat runs on an AI model you connect in AI model settings, below the chat. Your messages and our menu go to that provider. You confirm an order before it's placed. If you opened this café from your Steward, the chat checks dishes with it, within what you allowed there.</p>
         <p id="assistant-status" role="status">Loading the chat… If this message stays, the chat didn't load. You can still use the menu and order form.</p>
         <div id="agent-app">
           <div data-ns-slot="header"></div>

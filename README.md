@@ -4,8 +4,9 @@ A home page that works for you instead of for a business.
 
 Steward keeps your household in your own browser: the things you own, allergies, diet,
 trips and spending caps. It asks other agentic websites on your behalf, shows you every
-message before it is sent, and keeps a ledger of what was said. Other sites can ask it a
-yes-or-no question about you, and get an answer only after you approve it.
+message before it is sent, and keeps a ledger of what was said. Open a site such as a café
+from your Steward page and your steward goes along: it answers that site's yes-or-no
+questions about you, within what you allowed, with no pop-ups and no clicks.
 
 - **Steward:** https://steward-home.pages.dev
 - **Saffron Table**, a demo café that asks your Steward instead of asking you:
@@ -29,12 +30,24 @@ answer is shown as that site gave it.
 hazards near home. Steward's code writes each message to another site from the few facts
 that site needs. A guard stops anything else before you are asked to approve it.
 
-**Let a site ask your Steward instead of asking you.** The café asks one yes-or-no
-question about a dish. Steward's own window shows who is asking, the question and the
-answer. You choose whether to share it. The café never sees your list.
+**Let a site ask your Steward instead of asking you.** On the Steward page you choose once
+what your steward may answer (allergies, diet, spending caps, all off to start) and can add
+a note for it. Then you open the café with its button on the Steward page. When the café
+asks, with "Ask my Steward" or from its chat, your Steward tab answers yes, no or "I don't
+know" for each dish, or holds back; the answer shows on the café page at once and every
+question goes in your ledger. The café never sees your list. Hard rules (switches, a daily
+limit per site and topic, entries marked Keep on this page) are checked in code; with an AI
+model connected, a cautious check also decides what to hold back, and without one a
+careful built-in rule does.
 
-![The café's question](docs/cafe-check-a-dish.png)
-![Steward's answer window](docs/steward-answer-window.png)
+![What your steward may tell other sites](docs/steward-sharing.png)
+
+This needs the café opened from the Steward page, with that page left open: a café opened
+any other way gets "Your steward isn't with you on this visit". It is tested in Chromium
+browsers (Microsoft Edge, Google Chrome). The old flow, where Steward opened a pop-up window
+and you pressed "Share this answer" for each question, is gone.
+
+![The café's question, and the answer from your Steward](docs/cafe-check-a-dish.png)
 
 ## What is in this repository
 
@@ -42,7 +55,7 @@ answer. You choose whether to share it. The café never sees your list.
 |---|---|
 | [`steward/`](steward/) | The Steward site. Its [README](steward/README.md) covers how it fits together, the contract other sites call, and how to run your own. |
 | [`demo-cafe/`](demo-cafe/) | Saffron Table. Its [README](demo-cafe/README.md) covers how a business site asks a visitor's Steward. |
-| [`tools/`](tools/) | `public-check.mjs` drives a headless browser through both public sites and checks the flows above end to end. `make-zip.mjs` builds the source zip the Steward site serves. |
+| [`tools/`](tools/) | `public-check.mjs` drives a headless browser through both sites with real clicks and checks the flows above end to end (the public sites by default, or others with `STEWARD_URL` and `CAFE_URL`). `local-pair.mjs` serves both folders on this computer as two separate sites for that check. `make-zip.mjs` builds the source zip the Steward site serves. |
 
 Each site folder is deployed as it is. There is no build step for the pages, no server
 and no third-party script or font.
@@ -57,9 +70,9 @@ node SKILL_DIR/scripts/serve_site.mjs steward --port 8080 --open-as localhost
 node SKILL_DIR/scripts/serve_site.mjs demo-cafe --port 8081 --open-as 127.0.0.1
 ```
 
-Then open http://localhost:8080 for Steward, or http://127.0.0.1:8081 for the café. The
-recall check and the café's Steward check work straight away. The chat needs an AI model
-that you connect on the page.
+Then open http://localhost:8080 for Steward, and open the café from there with "Open
+Saffron Table (on this computer) with your steward". The recall check and the café's
+Steward check work straight away. The chat needs an AI model that you connect on the page.
 
 To change an agent network (`steward/steward.hocon` or `demo-cafe/saffron_table.hocon`),
 rebuild it with the toolkit's scripts. The site READMEs give the commands.
@@ -75,11 +88,19 @@ node tools/public-check.mjs
 ```
 
 The last one needs Microsoft Edge. It sends real requests to the public sites and to the
-three recall sites.
+three recall sites. To check this copy before publishing, run both sites locally as two
+separate sites and point the check at them (PowerShell shown; it skips the live recall
+check unless `RECALL_CHECK=1`):
+
+```powershell
+node tools/local-pair.mjs        # in its own terminal: http://steward.localhost:8080 and http://cafe.localhost:8081
+$env:STEWARD_URL = "http://steward.localhost:8080/"; $env:CAFE_URL = "http://cafe.localhost:8081/"
+node tools/public-check.mjs
+```
 
 ## Run your own Steward
 
-Copy `steward/`, list the sites allowed to ask your steward in `steward.config.js`, and
+Copy `steward/`, list the places your steward goes with you in `steward.config.js`, and
 upload the folder to any static host. The details are in the
 [Steward README](steward/README.md#run-your-own-steward).
 
