@@ -16,10 +16,10 @@ export const allowedCallers = [
 
 /**
  * Where people can get the source to host their own steward.
- * Here: a zip of this folder, served from the site itself. A public repository's
- * address works too.
+ * Here: the public repository. The page also links a zip of this folder,
+ * steward-source.zip, served from the site itself.
  */
-export const SOURCE_REPO_URL = "./steward-source.zip";
+export const SOURCE_REPO_URL = "https://github.com/bangerzai/steward";
 
 /** At most this many answered asks per calling site, per kind of question, per day. */
 export const ASKS_PER_DAY = 5;

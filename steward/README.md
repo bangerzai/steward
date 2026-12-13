@@ -58,7 +58,8 @@ Any static host. `_headers` (Netlify, Cloudflare Pages and compatible hosts) set
 
 Before hosting your own copy, set two things in `steward.config.js`: the sites in
 `allowedCallers` (this copy lists the hosted demo café), and `SOURCE_REPO_URL` (this copy
-points at `steward-source.zip`, a zip of this folder served from the site itself). If you
+points at its public repository, https://github.com/bangerzai/steward; the page also links
+`steward-source.zip`, a zip of this folder served from the site itself). If you
 serve Steward under a subpath, add it to each path in `_headers`.
 
 This copy is hosted at https://steward-home.pages.dev (network URL
