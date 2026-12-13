@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Steward: a home page that works for you</title>
+  <meta name="description" content="Steward keeps your household's facts in your browser, checks your things for recalls and your flights for compensation, and shows you every message before it goes to another site.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="js/page.js"></script>
+  <script type="module" src="site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#ask">Skip to the chat</a>
+
+  <header class="masthead">
+    <div class="wrap">
+      <p class="wordmark"><span class="wordmark-name">Steward</span> <span class="wordmark-line">a home page that works for you</span></p>
+      <nav aria-label="On this page">
+        <ul>
+          <li><a href="#ask">Ask</a></li>
+          <li><a href="#household">Household</a></li>
+          <li><a href="#check">Check</a></li>
+          <li><a href="#ledger">Ledger</a></li>
+          <li><a href="#sites">Sites</a></li>
+          <li><a href="#fork">Run your own</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="promise wrap" aria-labelledby="promise-heading">
+      <h1 id="promise-heading">A home page that looks after your household</h1>
+      <p class="promise-text">Tell it what you own, what you're allergic to and where you've flown. Your steward checks for product recalls and flight compensation with other sites, and shows you every message before it's sent.</p>
+      <ul class="promise-points">
+        <li>Private by default. Anything marked Keep on this page never leaves it.</li>
+        <li>You approve every message to another site. Each one is saved in your ledger.</li>
+        <li>Export everything as a file, or delete it, whenever you like.</li>
+      </ul>
+      <p class="promise-try"><button type="button" id="try-example" class="button-primary" hidden>Try it with an example household</button></p>
+      <p id="notice" class="notice" role="status" hidden></p>
+    </section>
+
+    <section id="ask" class="assistant wrap" aria-labelledby="assistant-heading">
+      <div class="section-head">
+        <h2 id="assistant-heading">Ask your steward</h2>
+        <p>Ask in your own words. Your steward looks things up with other sites and remembers what you tell it.</p>
+      </div>
+      <div class="chips" role="group" aria-label="Try asking">
+        <button type="button" class="chip" data-ask="Is any of our kids' gear under a recall?">Is any of our kids' gear under a recall?</button>
+        <button type="button" class="chip" data-ask="What am I owed for the flight that arrived late?">What am I owed for the flight that arrived late?</button>
+        <button type="button" class="chip" data-ask="Remember that my daughter is allergic to sesame.">Remember that my daughter is allergic to sesame.</button>
+        <button type="button" class="chip" data-ask="Is there any earthquake, flood or smoke risk near home right now?">Any earthquake, flood or smoke risk near home?</button>
+        <button type="button" class="chip" data-ask="Translate 'Does this dish contain peanuts?' into Spanish.">Translate a question into Spanish</button>
+      </div>
+      <p class="assistant-note">The chat runs on an AI model you connect in AI model settings, below the chat. Your messages, and everything marked Steward can use this, go to that provider. Before your steward contacts another site, it shows you the message and waits for your answer.</p>
+      <p id="assistant-status" role="status">Loading the chat… If this message stays, the chat didn't load. The rest of the page still works.</p>
+      <div id="agent-app">
+        <div data-ns-slot="header"></div>
+        <div class="assistant-panels">
+          <div data-ns-slot="chat"></div>
+          <div data-ns-slot="agents"></div>
+        </div>
+        <div data-ns-slot="settings"></div>
+      </div>
+    </section>
+
+    <section id="household" class="household wrap" aria-labelledby="household-heading">
+      <div class="section-head">
+        <h2 id="household-heading">Your household</h2>
+        <p>The things you own, your allergies, your trips and anything else your steward should know. Saved in this browser only.</p>
+      </div>
+      <dl class="share-rules">
+        <dt><span class="share-keep">Keep on this page</span></dt>
+        <dd>Never leaves this page. Your steward can't read it.</dd>
+        <dt><span class="share-steward">Steward can use this</span></dt>
+        <dd>Your steward can read it, and can include it in a message to another site after you approve that message.</dd>
+      </dl>
+      <div class="household-tools">
+        <button type="button" id="load-example" class="button-quiet">Load an example household</button>
+        <button type="button" id="export-household" class="button-quiet">Export as a file</button>
+        <button type="button" id="delete-everything" class="button-danger-quiet">Delete everything</button>
+      </div>
+      <p id="example-note" class="small-note" hidden>Example entries are made up.</p>
+
+      <form id="entry-form" class="entry-form" novalidate>
+        <fieldset>
+          <legend id="entry-legend">Add something</legend>
+          <div class="field">
+            <label for="entry-kind">What is it?</label>
+            <select id="entry-kind" name="kind"></select>
+          </div>
+          <div id="entry-fields" class="entry-fields"></div>
+          <fieldset class="share-choice">
+            <legend>Who can use it</legend>
+            <label><input type="radio" name="share" value="steward" id="share-steward" checked> Steward can use this</label>
+            <label><input type="radio" name="share" value="keep" id="share-keep"> Keep on this page</label>
+          </fieldset>
+          <p id="entry-error" class="field-error" role="alert" hidden></p>
+          <div class="form-buttons">
+            <button type="submit" id="entry-submit" class="button-primary">Add to household</button>
+            <button type="button" id="entry-cancel" class="button-quiet" hidden>Cancel</button>
+          </div>
+        </fieldset>
+      </form>
+
+      <div id="household-list" class="household-list" aria-live="polite"></div>
+      <p id="household-empty" class="empty">Nothing here yet. Add something you own, an allergy or a recent trip, or load the example household.</p>
+    </section>
+
+    <section id="check" class="check wrap" aria-labelledby="check-heading">
+      <div class="section-head">
+        <h2 id="check-heading">Check your things and flights</h2>
+        <p>Works without an AI model. Your steward asks each site about the things and trips it can use. You approve each site first, and each card shows exactly what will be sent. Answers are shown as each site gave them.</p>
+      </div>
+      <div class="check-buttons">
+        <button type="button" id="run-recall-check" class="button-primary">Check for recalls</button>
+        <button type="button" id="run-trip-check" class="button-quiet">Check late or cancelled flights</button>
+      </div>
+      <p id="check-status" class="check-status" role="status"></p>
+      <div id="check-results" class="check-results"></div>
+    </section>
+
+    <section id="ledger" class="ledger wrap" aria-labelledby="ledger-heading">
+      <div class="section-head">
+        <h2 id="ledger-heading">Your ledger</h2>
+        <p>Every message your steward has sent to another site, what you decided and what came back. Saved in this browser only.</p>
+      </div>
+      <div class="ledger-tools">
+        <button type="button" id="export-ledger" class="button-quiet">Export the ledger</button>
+        <button type="button" id="clear-ledger" class="button-danger-quiet">Clear the ledger</button>
+      </div>
+      <div class="receipt" id="receipt">
+        <p class="receipt-head">Steward<br><span>Ledger</span></p>
+        <ol id="ledger-list" class="receipt-lines"></ol>
+        <p id="ledger-empty" class="receipt-empty">Nothing has been sent yet.</p>
+        <p class="receipt-foot">Kept in this browser</p>
+      </div>
+    </section>
+
+    <section id="sites" class="sites wrap" aria-labelledby="sites-heading">
+      <div class="section-head">
+        <h2 id="sites-heading">Sites your steward works with</h2>
+      </div>
+      <div class="sites-part">
+        <h3>Sites it can ask</h3>
+        <p class="sites-lead">Your steward contacts none of these until you approve a message.</p>
+        <ul id="peer-list" class="peer-list"></ul>
+      </div>
+      <div id="answering" class="sites-part answering">
+        <h3 id="answering-heading">Sites that can ask it</h3>
+        <p class="sites-lead">A site you allow, such as a café, can ask your steward a yes-or-no question, for example whether a dish clashes with an allergy. Your steward works out the answer, shows it to you in its own window, and shares it only if you choose Share this answer. The site never sees your household. Each site gets up to five answers a day for each kind of question.</p>
+        <div class="answering-grid">
+          <div>
+            <h4>Allowed sites</h4>
+            <ul id="caller-list" class="caller-list"></ul>
+          </div>
+          <div>
+            <h4>Recent questions</h4>
+            <ul id="ask-list" class="ask-list"></ul>
+            <p id="ask-empty" class="empty">No site has asked yet.</p>
+          </div>
+        </div>
+      </div>
+      <p class="small-note builders">Building a site? The questions this steward answers are described in <a href="bridge/agent-manifest.json">bridge/agent-manifest.json</a>, and the assistant on this page in <a href="agent-manifest.json">agent-manifest.json</a>.</p>
+    </section>
+
+    <section id="fork" class="fork wrap" aria-labelledby="fork-heading">
+      <div class="section-head">
+        <h2 id="fork-heading">Run your own Steward</h2>
+        <p>Steward is a folder of plain files. There is no server and no account.</p>
+      </div>
+      <ol class="fork-steps">
+        <li>Get the files. Download <a id="source-link" href="#">the Steward source</a>, free to use and change under the <a href="LICENSE.txt">Apache-2.0 licence</a>.</li>
+        <li>Choose your sites. In <code>steward.config.js</code>, list the sites your steward can ask and the sites that can ask it.</li>
+        <li>Upload the folder to any static host. Keep the <code>_headers</code> file so other sites can reach your steward.</li>
+      </ol>
+    </section>
+  </main>
+
+  <footer class="limits">
+    <div class="wrap">
+      <h2>Good to know</h2>
+      <ul>
+        <li>Your household is saved in this browser only. Another browser, or clearing this site's data, starts empty. Export a copy to keep one.</li>
+        <li>When you chat, the AI provider you connect reads your messages and everything marked Steward can use this.</li>
+        <li>Answers from other sites are their own claims. Check the recall notice, or ask your airline, before you act.</li>
+        <li>Read each message before you approve it. Your steward blocks private entries, email addresses, phone numbers and street addresses, but it can't recognise every personal detail.</li>
+        <li>Your steward can't pay, book, file a claim, sign in or send messages for you.</li>
+        <li>Changes made in chat happen straight away, with an Undo. Delete everything asks first.</li>
+      </ul>
+      <p class="small-note">No trackers, third-party scripts or fonts. Open source under Apache-2.0, built with the open agentic web toolkit.</p>
+    </div>
+  </footer>
+
+  <div id="toast" class="toast" role="status" hidden>
+    <span id="toast-text"></span>
+    <button type="button" id="toast-undo" class="button-quiet" hidden>Undo</button>
+    <button type="button" id="toast-close" class="toast-close" aria-label="Dismiss">Dismiss</button>
+  </div>
+</body>
+</html>

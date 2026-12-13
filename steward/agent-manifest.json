@@ -1,0 +1,98 @@
+{
+  "brand": "Steward",
+  "networks": [
+    {
+      "name": "steward",
+      "front_man": "steward",
+      "hocon": "./steward.network.json",
+      "description": "Your steward keeps your household facts on this page, asks other sites for you after you agree, and shows every word it sends.",
+      "tags": [
+        "agentified-website",
+        "personal-steward",
+        "consumer"
+      ],
+      "sample_queries": [
+        "Is any of our kids' gear under a recall?",
+        "What am I owed for the flight that arrived late?",
+        "Remember that my daughter is allergic to sesame.",
+        "Is there any earthquake, flood or smoke risk near home right now?",
+        "Translate 'Does this dish contain peanuts?' into Spanish.",
+        "File the compensation claim with the airline for me."
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [
+    "https://chen931222.github.io",
+    "https://webinstudio-plugins.github.io",
+    "https://taffy92.github.io",
+    "https://flightrights-desk.bedir-ai.workers.dev",
+    "https://foxapis.com",
+    "https://ngominhtam1998.github.io",
+    "https://agent-atlas-phi.vercel.app",
+    "https://lingo-bridge-271272218381.us-central1.run.app",
+    "https://sainath998.github.io"
+  ],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Calls only the partner sites in allowed_peers, after the visitor agrees on a card. Steward's own code also checks every request against the visitor's private entries before it leaves."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "steward",
+    "front_man": "steward",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#23305a"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "steward",
+        "front_man": "steward",
+        "aliases": [
+          "steward"
+        ],
+        "url": "steward"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_household_summary",
+      "get_my_things",
+      "get_food_profile",
+      "get_my_trips",
+      "get_home_area",
+      "compose_request",
+      "add_household_entry",
+      "update_household_entry",
+      "delete_everything",
+      "get_steward_card",
+      "ask_steward"
+    ]
+  }
+}

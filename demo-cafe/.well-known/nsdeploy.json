@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "saffron_table",
+      "front_man": "saffron_table_assistant",
+      "aliases": [
+        "saffron_table",
+        "saffron_table_assistant"
+      ],
+      "url": "saffron_table"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

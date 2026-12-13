@@ -1,0 +1,85 @@
+{
+  "brand": "Saffron Table Assistant",
+  "networks": [
+    {
+      "name": "saffron_table",
+      "front_man": "saffron_table_assistant",
+      "hocon": "./saffron_table.network.json",
+      "description": "Ask about Saffron Table's dishes, allergens, diet labels and prices, get a recommendation checked with your own Steward, and fill and place a demo order.",
+      "tags": [
+        "agentified-website",
+        "fictional-demo"
+      ],
+      "sample_queries": [
+        "Which dishes are vegan, and what allergens does the falafel wrap have?",
+        "What would you recommend for lunch? I have a few allergies.",
+        "Can you suggest something that fits my diet and my budget?",
+        "Add two chickpea curries and one orange and almond cake to my order.",
+        "Order one roast squash soup to eat in. The name for the order is Sam.",
+        "Can I book a table for Saturday or pay by card here?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [
+    "https://steward-home.pages.dev"
+  ],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Calls only the partner sites in allowed_peers (the visitor's Steward), after the visitor agrees, plus page-local actions."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "saffron_table",
+    "front_man": "saffron_table_assistant",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#1e2a4a"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "saffron_table",
+        "front_man": "saffron_table_assistant",
+        "aliases": [
+          "saffron_table",
+          "saffron_table_assistant"
+        ],
+        "url": "saffron_table"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_menu",
+      "filter_dishes",
+      "note_steward_answer",
+      "add_to_cart",
+      "set_cart_quantities",
+      "place_demo_order"
+    ]
+  }
+}

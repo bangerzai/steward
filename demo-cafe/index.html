@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Saffron Table is a demo café. See the menu with allergens and prices, and check a dish against your allergies, diet or budget through your own Steward without sharing your list.">
+    <title>Saffron Table, a demo café</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="styles.css">
+    <script type="module" src="script.js"></script>
+    <script type="module" src="steward-try.js"></script>
+    <script type="module" src="site.js"></script>
+  </head>
+  <body>
+    <p id="demo-banner" class="demo-banner" role="note">Demo café. Nothing here is cooked, delivered or charged.</p>
+    <header class="site-header">
+      <a class="brand" href="#top">Saffron Table</a>
+      <nav aria-label="Main navigation"><a href="#menu">Menu</a><a href="#cart">Your order</a><a href="#steward">Your Steward</a><a href="#assistant">Ask us</a></nav>
+    </header>
+    <main id="top">
+      <section class="hero" aria-labelledby="welcome">
+        <h1 id="welcome">Lunch, without the awkward allergy questions</h1>
+        <p>Keep your allergies, diet and budget in your Steward. We ask it a yes-or-no question about a dish, you decide whether to share the answer, and we never see your list.</p>
+        <p class="hero-try"><a href="#try-steward">Check a dish with your Steward</a></p>
+      </section>
+      <div class="ordering-layout">
+        <section id="menu" class="menu" aria-labelledby="menu-heading">
+          <h2 id="menu-heading">Menu</h2>
+          <p id="menu-note" class="note">Prices in pounds, VAT included. No service charge.</p>
+          <p id="kitchen-note" class="note">Allergens follow the 14 major allergens in UK and EU food law. Every dish is made in one small kitchen, so traces of other allergens are possible.</p>
+          <p class="note"><a href="#try-steward">Check a dish with your Steward</a></p>
+          <div id="menu-items" class="dishes"></div>
+          <noscript>Turn on JavaScript to see the menu and order.</noscript>
+        </section>
+        <aside id="cart" class="cart" aria-labelledby="cart-heading">
+          <h2 id="cart-heading">Your order</h2>
+          <p id="empty-cart">Your order is empty. Add a dish from the menu.</p>
+          <ul id="cart-items" class="cart-items"></ul>
+          <p class="total">Total <strong id="cart-total">£0.00</strong></p>
+          <form id="order-form">
+            <label for="customer-name">Name for the order</label>
+            <input id="customer-name" name="customerName" autocomplete="nickname" required maxlength="40">
+            <label for="service">Eat in or takeaway</label>
+            <select id="service" name="service">
+              <option value="eat_in">Eat in</option>
+              <option value="takeaway">Takeaway</option>
+            </select>
+            <button id="place-order" type="submit" disabled>Place demo order</button>
+          </form>
+        </aside>
+      </div>
+      <p id="cart-status" class="visually-hidden" role="status"></p>
+      <section id="confirmation" class="confirmation" aria-labelledby="confirmation-heading" tabindex="-1" hidden>
+        <h2 id="confirmation-heading">Demo order placed</h2>
+        <p id="order-summary"></p>
+        <ul id="order-items"></ul>
+        <p id="order-total"></p>
+        <p>Nothing was paid or cooked. Reloading the page clears this order.</p>
+      </section>
+      <section id="steward" class="steward" aria-labelledby="steward-heading">
+        <h2 id="steward-heading" tabindex="-1">What your Steward shared with us</h2>
+        <p id="steward-note">When you ask us for a recommendation, or mention an allergy, a diet or a budget, we ask <a href="https://steward-home.pages.dev/">your Steward</a> one yes-or-no question instead of asking you. Your Steward shows you the question and its answer, and you choose whether to share it. We keep shared answers in this tab only.</p>
+        <p id="steward-empty">Nothing yet. Your Steward hasn't shared an answer with us.</p>
+        <ul id="steward-answers" class="answers"></ul>
+        <button id="forget-steward" type="button" class="quiet" disabled>Forget these answers</button>
+        <section id="try-steward" class="try-steward" aria-labelledby="try-heading">
+          <h3 id="try-heading">Check a dish with your Steward</h3>
+          <p>Pick a dish and what to check. You see the exact question first. Your Steward answers it in its own window, and you choose whether to share the answer with us.</p>
+          <div class="try-field">
+            <label for="try-dish">Dish</label>
+            <select id="try-dish"></select>
+          </div>
+          <fieldset class="try-topics">
+            <legend>Check for</legend>
+            <label><input type="radio" name="try-topic" id="try-topic-allergens" value="allergens" checked> Allergies</label>
+            <label><input type="radio" name="try-topic" id="try-topic-diet" value="diet"> Diet</label>
+            <label><input type="radio" name="try-topic" id="try-topic-budget" value="budget"> Budget</label>
+          </fieldset>
+          <div class="try-preview">
+            <p class="try-preview-label">The question we'll send</p>
+            <p id="try-question" aria-live="polite"></p>
+            <dl id="try-sent" class="try-sent"></dl>
+          </div>
+          <p id="try-consent" class="note">This opens your Steward's own window on <strong id="try-host"></strong>. Only the question above is sent: nothing about you or your order. In that window you see the answer and choose whether to share it with us.</p>
+          <div class="try-actions">
+            <button id="try-ask" type="button" aria-describedby="try-consent">Ask my Steward</button>
+            <button id="try-cancel" type="button" class="quiet" hidden>Cancel</button>
+          </div>
+          <p id="try-status" class="try-status" role="status" aria-live="polite"></p>
+        </section>
+      </section>
+      <section id="visit" class="visit" aria-labelledby="visit-heading">
+        <h2 id="visit-heading">Find us</h2>
+        <p id="visit-note">12 Lantern Row. Saffron Table is a demo café, so the address is made up and there is no phone number.</p>
+        <p id="opening-hours">Open every day, 8 am to 4 pm.</p>
+      </section>
+      <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
+        <h2 id="assistant-heading">Ask Saffron Table</h2>
+        <p>Ask about dishes, allergens and prices, get a recommendation checked with your Steward, or have the assistant fill your order.</p>
+        <p class="assistant-note">The chat runs on an AI model you connect in AI model settings, below the chat. Your messages and our menu go to that provider. You confirm an order before it's placed, and you approve every question sent to your Steward.</p>
+        <p id="assistant-status" role="status">Loading the chat… If this message stays, the chat didn't load. You can still use the menu and order form.</p>
+        <div id="agent-app">
+          <div data-ns-slot="header"></div>
+          <div class="assistant-panels">
+            <div data-ns-slot="chat"></div>
+            <div data-ns-slot="agents"></div>
+          </div>
+          <div data-ns-slot="settings"></div>
+        </div>
+      </section>
+    </main>
+    <footer class="site-footer">
+      <p>Saffron Table is a demo café. Nothing is cooked, delivered or charged.</p>
+      <p class="footer-builders">Building a site? This café's assistant is described in <a href="agent-manifest.json">agent-manifest.json</a>.</p>
+    </footer>
+  </body>
+</html>

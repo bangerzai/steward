@@ -1,0 +1,21 @@
+# Cloudflare Pages / Netlify headers for Saffron Table.
+# The hosted Steward is https://steward-home.pages.dev.
+# connect-src allows any https origin so the visitor can pick any LLM provider.
+/
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https: https://steward-home.pages.dev; frame-src 'self' https://steward-home.pages.dev; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'
+/index.html
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https: https://steward-home.pages.dev; frame-src 'self' https://steward-home.pages.dev; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'
+/agent-manifest.json
+  Access-Control-Allow-Origin: *
+/saffron_table.network.json
+  Access-Control-Allow-Origin: *
+/links.json
+  Access-Control-Allow-Origin: *
+/agent-mcp.json
+  Access-Control-Allow-Origin: *
+/.well-known/nsdeploy.json
+  Access-Control-Allow-Origin: *
+/.well-known/nsdeploy-agent.json
+  Access-Control-Allow-Origin: *
+/runtime/sandbox-worker.js
+  Content-Security-Policy: default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'

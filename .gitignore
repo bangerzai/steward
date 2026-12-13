@@ -1,0 +1,13 @@
+# Only the folders and files listed here are part of the repository.
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/LICENSE
+!/steward/
+!/demo-cafe/
+!/tools/
+!/docs/
+
+# Built from the steward folder by tools/make-zip.mjs and served by the site.
+/steward/steward-source.zip

@@ -1,0 +1,31 @@
+# Response headers for Netlify, Cloudflare Pages and compatible static hosts.
+# If Steward is served under a subpath, add it to each path below.
+
+# Public files other agent sites and tools read.
+/agent-manifest.json
+  Access-Control-Allow-Origin: *
+/steward.network.json
+  Access-Control-Allow-Origin: *
+/links.json
+  Access-Control-Allow-Origin: *
+/agent-mcp.json
+  Access-Control-Allow-Origin: *
+/.well-known/nsdeploy.json
+  Access-Control-Allow-Origin: *
+/.well-known/nsdeploy-agent.json
+  Access-Control-Allow-Origin: *
+
+# The runtime's sandbox for coded tools: no network, no workers.
+/runtime/sandbox-worker.js
+  Content-Security-Policy: default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'
+
+# The page. connect-src allows https so the visitor's chosen AI provider and the partner
+# sites can be reached; nothing is contacted until the visitor acts. frame-src lists the
+# partner sites whose bridges load in hidden frames, and the sites those partners call.
+# No frame-ancestors and no X-Frame-Options anywhere: callers frame bridge/action-bridge.html.
+/
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https:; worker-src 'self' blob:; frame-src 'self' https://chen931222.github.io https://webinstudio-plugins.github.io https://taffy92.github.io https://flightrights-desk.bedir-ai.workers.dev https://foxapis.com https://ngominhtam1998.github.io https://agent-atlas-phi.vercel.app https://lingo-bridge-271272218381.us-central1.run.app https://sainath998.github.io https://disruption-ledger.bedir-ai.workers.dev https://deadline-desk-agent.pages.dev https://nettriage.nettriage.workers.dev; object-src 'none'; base-uri 'self'; form-action 'self'
+  Referrer-Policy: no-referrer
+/index.html
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https:; worker-src 'self' blob:; frame-src 'self' https://chen931222.github.io https://webinstudio-plugins.github.io https://taffy92.github.io https://flightrights-desk.bedir-ai.workers.dev https://foxapis.com https://ngominhtam1998.github.io https://agent-atlas-phi.vercel.app https://lingo-bridge-271272218381.us-central1.run.app https://sainath998.github.io https://disruption-ledger.bedir-ai.workers.dev https://deadline-desk-agent.pages.dev https://nettriage.nettriage.workers.dev; object-src 'none'; base-uri 'self'; form-action 'self'
+  Referrer-Policy: no-referrer
