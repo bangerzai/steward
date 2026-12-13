@@ -173,10 +173,10 @@ page open while you use the site. Tested in Chromium browsers (Edge, Chrome).
    to that model (`AssistantMount.judge` in `site.js`, outside the chat) keeps or withholds
    each question. It sees the site's name and "about" text, the stated purpose, the
    questions, the switches, the visitor's note and today's counts, never the household. A
-   failure, a 20 s timeout or any reply but the exact JSON shape falls back to the careful
-   code rule: with a note, hold everything back (code cannot read a note); otherwise
-   answer only common food allergens, common diets, and budgets for a category the visitor
-   has a cap for.
+   reply with words around the JSON is read. A failure, a 20 s timeout or a reply whose
+   JSON is not the exact shape falls back to the careful code rule: with a note, hold
+   everything back (code cannot read a note); otherwise answer only common food allergens,
+   common diets, and budgets for a category the visitor has a cap for.
 3. Kept questions are answered in code (`js/answer.js`):
    - `allergen_conflict`: yes if a value names a listed allergen (case and plural do not
      matter; "peanut sauce" matches "peanuts").

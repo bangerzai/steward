@@ -360,41 +360,69 @@ export class Release {
   }
 
   /**
-   * Read the judge's reply. Anything but the exact shape is refused.
+   * Where the judge's JSON object may sit in its reply, most exact first.
+   *
+   * :param text: The model's reply.
+   * :return: The texts to try, in order: the whole trimmed reply, the content of the
+   *   last fenced code block (if any), and the text from the first "{" to the last "}"
+   *   (if any).
+   */
+  static judgeCandidates(text) {
+    const body = String(text ?? "").trim();
+    const out = [body];
+    const fences = [...body.matchAll(/```(?:json)?([\s\S]*?)```/g)];
+    if (fences.length) {
+      out.push(fences[fences.length - 1][1].trim());
+    }
+    const start = body.indexOf("{");
+    const end = body.lastIndexOf("}");
+    if (start !== -1 && end > start) {
+      out.push(body.slice(start, end + 1));
+    }
+    return out;
+  }
+
+  /**
+   * Read the judge's reply. Words around the JSON are allowed; anything but the
+   * exact shape is refused.
    *
    * :param text: The model's reply.
    * :param count: How many questions it was given.
    * :return: One {release, why} per question, or null.
    */
   static readJudge(text, count) {
-    let body = String(text ?? "").trim();
-    const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/.exec(body);
-    if (fenced) {
-      body = fenced[1];
-    }
-    let reply;
-    try {
-      reply = JSON.parse(body);
-    } catch {
-      return null;
-    }
-    if (!reply || typeof reply !== "object" || Array.isArray(reply)) {
-      return null;
-    }
-    const keys = Object.keys(reply).sort().join(",");
-    if (keys !== "decisions,summary" || typeof reply.summary !== "string" || !Array.isArray(reply.decisions) || reply.decisions.length !== count) {
-      return null;
-    }
-    const out = [];
-    for (let i = 0; i < count; i += 1) {
-      const d = reply.decisions[i];
-      if (!d || typeof d !== "object" || Object.keys(d).sort().join(",") !== "n,release,why"
-        || d.n !== i + 1 || typeof d.release !== "boolean" || typeof d.why !== "string") {
+    const read = body => {
+      let reply;
+      try {
+        reply = JSON.parse(body);
+      } catch {
         return null;
       }
-      out.push({ release: d.release, why: clip(d.why, Release.WHY_MAX) || (d.release ? "Your AI model kept it." : "Your AI model held it back.") });
+      if (!reply || typeof reply !== "object" || Array.isArray(reply)) {
+        return null;
+      }
+      const keys = Object.keys(reply).sort().join(",");
+      if (keys !== "decisions,summary" || typeof reply.summary !== "string" || !Array.isArray(reply.decisions) || reply.decisions.length !== count) {
+        return null;
+      }
+      const out = [];
+      for (let i = 0; i < count; i += 1) {
+        const d = reply.decisions[i];
+        if (!d || typeof d !== "object" || Object.keys(d).sort().join(",") !== "n,release,why"
+          || d.n !== i + 1 || typeof d.release !== "boolean" || typeof d.why !== "string") {
+          return null;
+        }
+        out.push({ release: d.release, why: clip(d.why, Release.WHY_MAX) || (d.release ? "Your AI model kept it." : "Your AI model held it back.") });
+      }
+      return out;
+    };
+    for (const body of Release.judgeCandidates(text)) {
+      const out = read(body);
+      if (out) {
+        return out;
+      }
     }
-    return out;
+    return null;
   }
 
   /**

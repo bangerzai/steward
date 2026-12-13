@@ -1152,6 +1152,63 @@ test("release judge: a failure, a timeout or any other shape falls back to the c
   assert.deepEqual(Release.readJudge("```json\n{\"decisions\":[{\"n\":1,\"release\":false,\"why\":\"No.\"}],\"summary\":\"s\"}\n```", 1), [{ release: false, why: "No." }]);
 });
 
+test("release judge: words around the JSON are read; the shape stays exact", () => {
+  const good = JSON.stringify({ decisions: [
+    { n: 1, release: true, why: "Allergy questions suit a café." },
+    { n: 2, release: false, why: "This looks like fishing." },
+    { n: 3, release: true, why: "Fine." },
+  ], summary: "Two kept, one held back." });
+  const want = [
+    { release: true, why: "Allergy questions suit a café." },
+    { release: false, why: "This looks like fishing." },
+    { release: true, why: "Fine." },
+  ];
+  // The live case: a sentence of reasoning, then a fenced block.
+  assert.deepEqual(Release.readJudge(`I need to consider the fishing risk here. The site has already asked twice.\n\n\`\`\`json\n${good}\n\`\`\``, 3), want);
+  // A sentence, then the bare object.
+  assert.deepEqual(Release.readJudge(`Here is my decision: ${good}`, 3), want);
+  // The object, then a trailing sentence.
+  assert.deepEqual(Release.readJudge(`${good}\nLet me know if you need more.`, 3), want);
+  // Two fenced blocks: only the last is valid for the count, and it is used.
+  const draft = JSON.stringify({ decisions: [{ n: 1, release: true, why: "Draft." }], summary: "draft" });
+  assert.deepEqual(Release.readJudge(`First try:\n\`\`\`json\n${draft}\n\`\`\`\nCorrected:\n\`\`\`\n${good}\n\`\`\``, 3), want);
+  // Prose quoting a {...} fragment before the real fenced object.
+  assert.deepEqual(Release.readJudge(`The shape is {"n": 1, "release": ...} per question.\n\`\`\`json\n${good}\n\`\`\``, 3), want);
+
+  // Still refused.
+  const wrap = body => `Thinking it over.\n\`\`\`json\n${body}\n\`\`\`\nDone.`;
+  const refused = [
+    "Sure! All three look fine.",
+    wrap(good.slice(0, -10)),
+    `Reasoning first. ${good.slice(0, -10)}`,
+    wrap(JSON.stringify({ decisions: [{ n: 1, release: true, why: "ok" }, { n: 2, release: true, why: "ok" }], summary: "x" })),
+    wrap(JSON.stringify({ decisions: [{ n: 1, release: true, why: "a" }, { n: 2, release: true, why: "b" }, { n: 3, release: true, why: "c" }], summary: "x", extra: 1 })),
+    wrap(JSON.stringify({ decisions: [{ n: 1, release: true, why: "a" }, { n: 2, release: true, why: "b", extra: 1 }, { n: 3, release: true, why: "c" }], summary: "x" })),
+    wrap(JSON.stringify({ decisions: [{ n: 1, release: true, why: "a" }, { n: 3, release: true, why: "b" }, { n: 2, release: true, why: "c" }], summary: "x" })),
+    wrap(JSON.stringify({ decisions: [{ n: 1, release: true, why: "a" }, { n: 2, release: "yes", why: "b" }, { n: 3, release: true, why: "c" }], summary: "x" })),
+  ];
+  for (const reply of refused) {
+    assert.equal(Release.readJudge(reply, 3), null, reply);
+  }
+});
+
+test("release judge: a reply with words around a fenced object is the model's decision", async () => {
+  const s = H.steward();
+  s.vault.add({ kind: "allergen", name: "peanuts" });
+  s.findJudge = () => async () => "I need to consider the fishing risk here.\n```json\n" + JSON.stringify({ decisions: [
+    { n: 1, release: true, why: "A café needs to know about allergies." },
+    { n: 2, release: false, why: "That looks like fishing." },
+  ], summary: "One kept, one held back." }) + "\n```";
+  const result = await H.release(s).release.decide({ questions: [
+    H.q("allergen_conflict", ["peanuts"]),
+    H.q("allergen_conflict", ["sesame"]),
+  ] }, CAFE);
+  assert.deepEqual(result.answers, [{ answer: "yes" }, { answer: "withheld", note: WITHHELD_NOTE }]);
+  const note = s.ledger.all()[0].note;
+  assert.match(note, /Decided by your AI model's careful check\./);
+  assert.doesNotMatch(note, /didn't give a clear answer/);
+});
+
 test("release judge: site text that tries to instruct it changes nothing code allows", async () => {
   const s = H.steward();
   s.vault.add({ kind: "allergen", name: "peanuts" });
